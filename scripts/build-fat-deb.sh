@@ -5,12 +5,12 @@ workspace=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 runtime_root=${LOCALWEB_RUNTIME_ROOT:-$workspace/packaging/runtime-root}
 version=${LOCALWEB_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$workspace/Cargo.toml" | head -1)}
 [ -n "$version" ] || {
-    echo "Could not determine the LocalWeb version from Cargo.toml" >&2
+    echo "Could not determine the Local Web version from Cargo.toml" >&2
     exit 2
 }
 architecture=$(dpkg --print-architecture)
 [ "$architecture" = amd64 ] || {
-    echo "The initial LocalWeb package supports amd64 only" >&2
+    echo "The initial Local Web package supports amd64 only" >&2
     exit 2
 }
 
@@ -71,7 +71,7 @@ done
 cp -a "$runtime_root" "$stage/usr/lib/localweb/runtime"
 install -m 0644 "$workspace/packaging/systemd/localwebd.service" "$stage/usr/lib/systemd/user/localwebd.service"
 install -m 0644 "$workspace/packaging/polkit/io.localweb.helper.policy" "$stage/usr/share/polkit-1/actions/io.localweb.helper.policy"
-install -m 0644 "$workspace/packaging/desktop/io.localweb.LocalWeb.desktop" "$stage/usr/share/applications/io.localweb.LocalWeb.desktop"
+install -m 0644 "$workspace/packaging/desktop/io.localweb.localweb.desktop" "$stage/usr/share/applications/io.localweb.localweb.desktop"
 sh "$workspace/scripts/install-hicolor-icons.sh" "$workspace/assets/brand" "$stage/usr/share/icons/hicolor"
 install -m 0644 "$workspace/README.md" "$stage/usr/share/doc/localweb/README.md"
 install -m 0644 "$workspace/ARCHITECTURE.md" "$stage/usr/share/doc/localweb/ARCHITECTURE.md"
@@ -85,13 +85,13 @@ cat > "$stage/DEBIAN/control" <<EOF
 Package: localweb
 Version: $version
 Architecture: amd64
-Maintainer: LocalWeb <maintainers@localweb.invalid>
+Maintainer: Local Web <maintainers@localweb.invalid>
 Section: devel
 Priority: optional
 Installed-Size: $installed_size
 Depends: libc6 (>= 2.42), libgcc-s1, systemd, polkitd, ca-certificates, libcap2-bin, libnss3-tools, libx11-6, libxcb1, libxkbcommon0, libwayland-client0, libegl1, libgl1, xdg-utils
 Description: Native local web development environment
- LocalWeb bundles nginx, Apache, PHP, Composer, MariaDB, MySQL, PostgreSQL,
+ Local Web bundles nginx, Apache, PHP, Composer, MariaDB, MySQL, PostgreSQL,
  Redis, Node.js with npm/npx, and Mailpit.
  It runs projects as hardened user services without containers or virtual machines.
 EOF

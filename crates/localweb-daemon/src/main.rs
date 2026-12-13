@@ -25,7 +25,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 /// How often the cron loop wakes up to run due scheduled tasks.
 const CRON_TICK_INTERVAL: Duration = Duration::from_secs(30);
-/// Standard HTTPS port used on a LocalWeb-owned loopback address.
+/// Standard HTTPS port used on a Local Web-owned loopback address.
 const GATEWAY_HTTPS_PORT: u16 = 443;
 /// First dedicated IPv4 loopback host considered on Linux.
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -35,7 +35,7 @@ const GATEWAY_LOOPBACK_START: u8 = 2;
 const GATEWAY_LOOPBACK_END: u8 = 254;
 /// First unprivileged HTTPS fallback port. The selected port is loopback-only.
 const GATEWAY_FALLBACK_START: u16 = 8_443;
-/// Last unprivileged HTTPS fallback port considered by `LocalWeb`.
+/// Last unprivileged HTTPS fallback port considered by `Local Web`.
 const GATEWAY_FALLBACK_END: u16 = 8_499;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -238,11 +238,11 @@ impl State {
         let guard = self.operations.lock().await;
         match self.phase() {
             DaemonPhase::Restoring => Err(LocalWebError::Service(
-                "LocalWeb could not finish starting; check its daemon log".into(),
+                "Local Web could not finish starting; check its daemon log".into(),
             )),
             DaemonPhase::Serving => Ok(guard),
             DaemonPhase::Stopping | DaemonPhase::Stopped => Err(LocalWebError::Service(
-                "LocalWeb is stopping; start it again before changing projects".into(),
+                "Local Web is stopping; start it again before changing projects".into(),
             )),
         }
     }
@@ -265,7 +265,7 @@ impl State {
         match self.phase() {
             DaemonPhase::Restoring | DaemonPhase::Serving => Ok(Some(guard)),
             DaemonPhase::Stopping | DaemonPhase::Stopped => Err(LocalWebError::Service(
-                "LocalWeb is stopping; start it again before resolving runtimes".into(),
+                "Local Web is stopping; start it again before resolving runtimes".into(),
             )),
         }
     }
@@ -280,7 +280,7 @@ impl State {
         match self.phase() {
             DaemonPhase::Restoring | DaemonPhase::Serving => Ok(()),
             DaemonPhase::Stopping | DaemonPhase::Stopped => Err(LocalWebError::Service(
-                "LocalWeb is stopping; start it again before reading project settings".into(),
+                "Local Web is stopping; start it again before reading project settings".into(),
             )),
         }
     }
@@ -571,7 +571,7 @@ async fn execute(request: Request, state: &Arc<State>) -> localweb_core::Result<
                     {
                         state.set_phase(DaemonPhase::Serving);
                         return Err(LocalWebError::Service(format!(
-                            "LocalWeb stopped its services but could not save the stopped state: {retry}; it will keep retrying"
+                            "Local Web stopped its services but could not save the stopped state: {retry}; it will keep retrying"
                         )));
                     }
                     state.set_phase(DaemonPhase::Stopped);
@@ -637,7 +637,7 @@ async fn execute(request: Request, state: &Arc<State>) -> localweb_core::Result<
             ] {
                 if project.path.starts_with(owned.canonicalize()?) {
                     return Err(LocalWebError::Config(
-                        "source folders must be outside LocalWeb-owned directories".into(),
+                        "source folders must be outside Local Web-owned directories".into(),
                     ));
                 }
             }
@@ -815,7 +815,7 @@ async fn execute(request: Request, state: &Arc<State>) -> localweb_core::Result<
             let projects = load_projects(&state.paths)?;
             let project = localweb_core::project_containing(&projects, &path).ok_or_else(|| {
                 LocalWebError::ProjectNotFound(format!(
-                    "no LocalWeb project contains {}",
+                    "no Local Web project contains {}",
                     path.display()
                 ))
             })?;
@@ -1221,7 +1221,7 @@ async fn stop_project_locked(state: &Arc<State>, name: &str) -> localweb_core::R
     {
         error!(project = %name, %retry, "could not persist stopped project; will retry");
         return Err(LocalWebError::Service(format!(
-            "{name} is stopped, but LocalWeb could not save that state: {retry}. It will retry automatically."
+            "{name} is stopped, but Local Web could not save that state: {retry}. It will retry automatically."
         )));
     }
     Ok(())
@@ -1322,7 +1322,7 @@ fn stop_project_owned_services(project: &Project) -> localweb_core::Result<()> {
 /// Removes project-scoped runtime artifacts after its configuration is gone.
 ///
 /// Source files and database data are intentionally retained. Every path here
-/// is owned by `LocalWeb` and can be regenerated on the next start.
+/// is owned by `Local Web` and can be regenerated on the next start.
 fn cleanup_project_runtime(paths: &Paths, project: &Project) {
     let services = paths.runtime.join("services");
     for directory in [
@@ -1537,7 +1537,7 @@ fn choose_gateway_endpoint(
         }
     }
     Err(LocalWebError::Service(format!(
-        "no isolated LocalWeb HTTPS endpoint is available on loopback port 443 or in {GATEWAY_FALLBACK_START}-{GATEWAY_FALLBACK_END}"
+        "no isolated Local Web HTTPS endpoint is available on loopback port 443 or in {GATEWAY_FALLBACK_START}-{GATEWAY_FALLBACK_END}"
     )))
 }
 
@@ -1564,7 +1564,7 @@ fn allocate_port(start: u16, end: u16, used: &BTreeSet<u16>) -> localweb_core::R
         }
     }
     Err(LocalWebError::Service(format!(
-        "no free LocalWeb port is available in {start}-{end}"
+        "no free Local Web port is available in {start}-{end}"
     )))
 }
 
@@ -1579,7 +1579,7 @@ fn save_project(paths: &Paths, project: &Project) -> localweb_core::Result<()> {
 enum PortCheck {
     /// Reject a port another process already owns (used when adding a project).
     Available,
-    /// Keep persisted ports even when a leftover `LocalWeb` unit still holds
+    /// Keep persisted ports even when a leftover `Local Web` unit still holds
     /// them (used at boot and when editing an existing project).
     Persisted,
 }
@@ -1653,7 +1653,7 @@ fn assign_project_ports(projects: &[Project], project: &mut Project) -> localweb
 /// ports owned by the other projects.
 ///
 /// Existing ports are kept when unique; missing ports are allocated from the
-/// fixed `LocalWeb` ranges. `check` decides whether an explicitly provided port
+/// fixed `Local Web` ranges. `check` decides whether an explicitly provided port
 /// must also be bindable right now.
 fn resolve_project_ports(
     project: &mut Project,
@@ -2100,7 +2100,7 @@ async fn probe_http_status(
 ) -> localweb_core::Result<Option<u16>> {
     use tokio::{io::AsyncBufReadExt as _, io::AsyncWriteExt as _, time::timeout};
     let request = format!(
-        "GET / HTTP/1.1\r\nHost: {hostname}\r\nUser-Agent: LocalWeb health check\r\nConnection: close\r\n\r\n"
+        "GET / HTTP/1.1\r\nHost: {hostname}\r\nUser-Agent: Local Web health check\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(request.as_bytes()).await?;
     let mut reader = tokio::io::BufReader::new(stream.take(512));
@@ -2553,9 +2553,9 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
         checks.push(Diagnostic {
             level: "WARNING".into(),
             check: "standard HTTPS port".into(),
-            detail: "standard binding is unavailable; LocalWeb leaves its owner untouched".into(),
+            detail: "standard binding is unavailable; Local Web leaves its owner untouched".into(),
             fix: Some(format!(
-                "Use the HTTPS URL shown by LocalWeb with its fallback port ({GATEWAY_FALLBACK_START}-{GATEWAY_FALLBACK_END})"
+                "Use the HTTPS URL shown by Local Web with its fallback port ({GATEWAY_FALLBACK_START}-{GATEWAY_FALLBACK_END})"
             )),
         });
     } else if let Some(endpoint) =
@@ -2565,7 +2565,7 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
             level: "OK".into(),
             check: "HTTPS isolation".into(),
             detail: format!(
-                "LocalWeb owns {}:443; services on 127.0.0.1 remain untouched",
+                "Local Web owns {}:443; services on 127.0.0.1 remain untouched",
                 endpoint.bind_address
             ),
             fix: None,
@@ -2577,9 +2577,9 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
             detail: if gateway_endpoint
                 .is_some_and(|endpoint| endpoint.https_port == GATEWAY_HTTPS_PORT)
             {
-                "owned by the LocalWeb gateway".into()
+                "owned by the Local Web gateway".into()
             } else {
-                "available for LocalWeb".into()
+                "available for Local Web".into()
             },
             fix: None,
         });
@@ -2622,7 +2622,7 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
             level: "ERROR".into(),
             check: "project file".into(),
             detail: format!("{}: {}", issue.path.display(), issue.message),
-            fix: Some("Fix or remove this file; LocalWeb ignores it until it is valid".into()),
+            fix: Some("Fix or remove this file; Local Web ignores it until it is valid".into()),
         });
     }
     let missing_hosts = scan
@@ -2698,7 +2698,7 @@ fn runtime_diagnostics() -> Vec<Diagnostic> {
                 level: "ERROR".into(),
                 check: "runtime source".into(),
                 detail: error.to_string(),
-                fix: Some("Reinstall the complete LocalWeb package".into()),
+                fix: Some("Reinstall the complete Local Web package".into()),
             }),
         }
     }
@@ -2734,7 +2734,7 @@ fn runtime_diagnostics() -> Vec<Diagnostic> {
                 None
             } else {
                 Some(
-                    "Install the missing component (or reinstall the complete LocalWeb package)"
+                    "Install the missing component (or reinstall the complete Local Web package)"
                         .into(),
                 )
             },

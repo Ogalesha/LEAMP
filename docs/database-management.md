@@ -1,6 +1,6 @@
 # Database snapshots, export and import
 
-LocalWeb manages MariaDB, MySQL, PostgreSQL and SQLite databases for projects.
+Local Web manages MariaDB, MySQL, PostgreSQL and SQLite databases for projects.
 Every project with a database also gets database-only snapshots, restore, SQL
 export and SQL import through the desktop app, the CLI and the MCP server.
 All three clients send the same daemon requests, so the checks and safety
@@ -25,7 +25,7 @@ A snapshot is a named, read-only copy of one project database:
   name, the engine, the engine version, the creation time in UTC, the stored
   and logical sizes, and a SHA-256 checksum.
 
-Without `--name`, LocalWeb generates a timestamped name such as
+Without `--name`, Local Web generates a timestamped name such as
 `snapshot-20261116-153012` and adds a short suffix if two snapshots are
 created in the same second. User-supplied names may contain letters, digits,
 dots, underscores and hyphens, must start with a letter or digit, and are
@@ -52,12 +52,12 @@ ${XDG_DATA_HOME:-~/.local/share}/localweb/databases/snapshots/<project-id>/
 ~/.local/share/localweb/databases/snapshots/<project-id>/
 
 # Windows
-%LOCALAPPDATA%\LocalWeb\data\databases\snapshots\<project-id>\
+%LOCALAPPDATA%\Local Web\data\databases\snapshots\<project-id>\
 ```
 
 On Unix, directories are private to the current account (`0700`) and files are
 created with `0600`. Windows inherits the private ACL of the per-user
-`%LOCALAPPDATA%` tree; LocalWeb does not weaken it. A snapshot is written to a
+`%LOCALAPPDATA%` tree; Local Web does not weaken it. A snapshot is written to a
 hidden temporary directory, flushed, and published with an atomic rename only
 after its payload and metadata are complete. A crash or interruption therefore
 leaves an incomplete directory that is never listed. Listing also checks that
@@ -68,15 +68,15 @@ verifies the full SHA-256 checksum before it changes anything.
 
 Snapshot, restore, export and import are available on every supported OS:
 
-- **Ubuntu and Arch/Omarchy** use the tools bundled in the LocalWeb package
+- **Ubuntu and Arch/Omarchy** use the tools bundled in the Local Web package
   (`mariadb-dump` or `mysqldump`, `pg_dump`, `pg_restore` and `psql`). SQLite is
-  compiled into LocalWeb, so SQLite projects need no external client.
+  compiled into Local Web, so SQLite projects need no external client.
 - **macOS** uses the same bundled tools when present and otherwise resolves
   MariaDB, MySQL and PostgreSQL from Homebrew installations. Versioned
   formulae such as `mariadb@11.8`, `mysql@8.4` and `postgresql@18` are
   recognized when the unversioned link is absent.
-- **Windows** resolves the tools from the LocalWeb runtime, Scoop or
-  Chocolatey installations. SQLite is compiled into LocalWeb.
+- **Windows** resolves the tools from the Local Web runtime, Scoop or
+  Chocolatey installations. SQLite is compiled into Local Web.
 
 The GUI accepts native absolute paths on each platform, and the CLI resolves
 relative paths against the current directory before sending them to the
@@ -175,7 +175,7 @@ fails, the error names the safety snapshot that can be restored explicitly.
 Imports are confined to the project database and use the project's generated
 application credentials, never the shared administrator credentials.
 
-Before any object is changed, LocalWeb reads the SQL and rejects statements
+Before any object is changed, Local Web reads the SQL and rejects statements
 that would escape the project or run outside the database engine, including:
 
 - cross-database commands such as `USE`, `CREATE DATABASE`, `DROP DATABASE`,
@@ -188,7 +188,7 @@ that would escape the project or run outside the database engine, including:
   emitted by current `pg_dump` releases are allowed;
 - SQLite `ATTACH`, `DETACH`, `PRAGMA`, `VACUUM` and virtual-table creation.
   `PRAGMA foreign_keys=ON` and `PRAGMA foreign_keys=OFF` are the only
-  exceptions, because LocalWeb's own exports use the `OFF` form so they can be
+  exceptions, because Local Web's own exports use the `OFF` form so they can be
   re-imported without depending on table declaration order.
 
 The scanner understands quoted strings, quoted identifiers, comments,
@@ -217,7 +217,7 @@ Restore verifies:
 
 It then creates the safety snapshot, replaces the current objects, and checks
 that the database accepts a connection and returns a result. A successful
-restore reports that verification. LocalWeb does not claim atomicity that the
+restore reports that verification. Local Web does not claim atomicity that the
 engine cannot provide:
 
 - PostgreSQL restore and import run under `psql --single-transaction`.
@@ -288,14 +288,14 @@ mistaken for a hang.
 ## Requirements and troubleshooting
 
 Snapshots, export, restore and import for network databases use the dump and
-client tools bundled with the LocalWeb runtime:
+client tools bundled with the Local Web runtime:
 
 - MariaDB: `mariadb-dump` (with `mysqldump` as a fallback) and `mariadb`
 - MySQL: `mysqldump` and `mysql`
 - PostgreSQL: `pg_dump`, `pg_restore` and `psql`
 
 If a tool is missing, the operation fails with a runtime error before any
-database changes. Reinstall the matching LocalWeb package or add the complete
+database changes. Reinstall the matching Local Web package or add the complete
 engine runtime.
 
 Common messages:

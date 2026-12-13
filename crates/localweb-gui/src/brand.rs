@@ -1,4 +1,4 @@
-//! `LocalWeb` brand assets: the desktop/window icon and the horizontal logo.
+//! `Local Web` brand assets: the desktop/window icon and the horizontal logo.
 //!
 //! The PNG is the desktop and window icon on Linux and macOS. Windows uses the
 //! multi-size ICO for the window and taskbar icon. The horizontal logo is shown
@@ -30,7 +30,7 @@ pub fn icon_data() -> egui::IconData {
         ICON_PNG
     };
     let image = decode(bytes, WINDOW_ICON_SIZE)
-        .expect("the embedded LocalWeb icon is a valid PNG or ICO image");
+        .expect("the embedded Local Web icon is a valid PNG or ICO image");
     let (width, height) = image.dimensions();
     egui::IconData {
         rgba: image.into_raw(),

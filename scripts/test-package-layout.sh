@@ -51,15 +51,15 @@ for installed in \
     ./usr/lib/localweb/localweb-mcp \
     ./usr/lib/localweb/runtime/php/8.5/bin/php \
     ./usr/lib/systemd/user/localwebd.service \
-    ./usr/share/applications/io.localweb.LocalWeb.desktop \
+    ./usr/share/applications/io.localweb.localweb.desktop \
     ./usr/share/polkit-1/actions/io.localweb.helper.policy; do
     dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx "$installed" >/dev/null
 done
-for icon in "$workspace"/assets/brand/hicolor/*/apps/io.localweb.LocalWeb.png; do
+for icon in "$workspace"/assets/brand/hicolor/*/apps/io.localweb.localweb.png; do
     relative=${icon#"$workspace/assets/brand/hicolor/"}
     dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx "./usr/share/icons/hicolor/$relative" >/dev/null
 done
-if dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx ./usr/share/icons/hicolor/1024x1024/apps/io.localweb.LocalWeb.png >/dev/null; then
+if dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx ./usr/share/icons/hicolor/1024x1024/apps/io.localweb.localweb.png >/dev/null; then
     echo "The unindexed 1024x1024 icon must not be installed" >&2
     exit 1
 fi

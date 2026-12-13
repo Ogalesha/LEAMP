@@ -88,6 +88,26 @@ impl<'a> Pill<'a> {
         self
     }
 
+    /// Computes the footprint this pill will occupy without drawing it.
+    #[must_use]
+    pub fn measure(&self, ui: &Ui) -> f32 {
+        let font = FontId::new(theme::LABEL_SIZE, theme::medium_family());
+        let galley = ui
+            .painter()
+            .layout_no_wrap(self.label.to_owned(), font, theme::INK);
+        let pad = match self.kind {
+            PillKind::Primary | PillKind::Danger => 17.0,
+            PillKind::Secondary => 15.0,
+            PillKind::Ghost | PillKind::GhostDanger => 10.0,
+        };
+        let icon_w = if self.icon.is_some() {
+            theme::ICON_SIZE + 7.0
+        } else {
+            0.0
+        };
+        (galley.size().x + icon_w + pad * 2.0).max(self.min_width)
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "one paint routine keeps every pill state consistent"
@@ -113,7 +133,7 @@ impl<'a> Pill<'a> {
         let galley = ui
             .painter()
             .layout_no_wrap(self.label.to_owned(), font, text_color);
-        let icon_size = (self.height * 0.42).clamp(13.0, 16.0);
+        let icon_size = theme::ICON_SIZE;
         let icon_w = if self.icon.is_some() {
             icon_size + 7.0
         } else {
@@ -338,6 +358,25 @@ pub fn state_chip(ui: &mut Ui, running: bool, active_text: &str, idle_text: &str
         .response
 }
 
+/// State chip width for a fixed ledger column, covering every label that can
+/// appear in the state cell.
+#[must_use]
+pub fn state_chip_width(ui: &Ui, labels: &[&str]) -> f32 {
+    let font = FontId::new(theme::SMALL_SIZE, theme::medium_family());
+    let text_width = |text: &str| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), theme::INK)
+            .size()
+            .x
+    };
+    let label = labels
+        .iter()
+        .map(|text| text_width(text))
+        .fold(0.0, f32::max);
+    // Two 10 px frame paddings, the 12 px status mark and one item gap.
+    20.0 + 12.0 + ui.spacing().item_spacing.x + label
+}
+
 /// State chip with a short note underneath, used when the value is last known.
 pub fn state_chip_with_note(
     ui: &mut Ui,
@@ -431,6 +470,20 @@ pub fn form_label(ui: &mut Ui, label: &str) -> Response {
     ui.label(medium(label).size(theme::LABEL_SIZE).color(theme::INK))
 }
 
+/// Form label inside a two-column grid. Reserves a fixed width and wraps long
+/// translations so the field column keeps its width in every language.
+pub fn grid_form_label(ui: &mut Ui, label: &str) -> Response {
+    ui.allocate_ui_with_layout(
+        Vec2::new(theme::FORM_LABEL_WIDTH, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_max_width(theme::FORM_LABEL_WIDTH);
+            ui.add(egui::Label::new(medium(label).size(theme::LABEL_SIZE).color(theme::INK)).wrap())
+        },
+    )
+    .inner
+}
+
 /// Single-line form field with the shared height and inner padding.
 pub fn single_line_field(ui: &mut Ui, text: &mut String, width: f32, hint: &str) -> Response {
     ui.add(
@@ -480,7 +533,8 @@ pub fn callout(ui: &mut Ui, kind: CalloutKind, icon: Icon, content: impl FnOnce(
         .inner_margin(Margin::symmetric(18, 14))
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(theme::ICON_SIZE), Sense::hover());
                 crate::icons::paint(ui.painter(), rect, icon, color);
                 ui.add_space(2.0);
                 content(ui);
@@ -514,7 +568,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, accessible_label: &str) -
         };
         crate::icons::paint(
             ui.painter(),
-            egui::Rect::from_center_size(rect.center(), Vec2::splat((size * 0.58).min(20.0))),
+            egui::Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)),
             icon,
             color,
         );
@@ -612,9 +666,9 @@ pub fn empty_card(
     raised_frame()
         .inner_margin(Margin::symmetric(28, 30))
         .show(ui, |ui| {
-            let width = (ui.available_width() - 56.0).max(240.0);
-            ui.set_min_width(width);
+            ui.set_min_width(ui.available_width());
             ui.vertical_centered(|ui| {
+                ui.set_max_width(ui.available_width());
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                 crate::icons::paint(
                     ui.painter(),
@@ -623,15 +677,21 @@ pub fn empty_card(
                     theme::INK_MUTED.gamma_multiply(0.8),
                 );
                 ui.add_space(10.0);
-                ui.label(
-                    strong(title)
-                        .size(theme::SECTION_TITLE_SIZE)
-                        .color(theme::INK),
+                ui.add(
+                    egui::Label::new(
+                        strong(title)
+                            .size(theme::SECTION_TITLE_SIZE)
+                            .color(theme::INK),
+                    )
+                    .wrap(),
                 );
-                ui.label(
-                    RichText::new(body)
-                        .size(theme::LABEL_SIZE)
-                        .color(theme::INK_MUTED),
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(body)
+                            .size(theme::LABEL_SIZE)
+                            .color(theme::INK_MUTED),
+                    )
+                    .wrap(),
                 );
                 if let Some((label, action_icon)) = action {
                     ui.add_space(14.0);
@@ -729,6 +789,40 @@ pub fn truncate_middle(text: &str, max_chars: usize) -> String {
     out.push('…');
     out.extend(text.chars().skip(count - back));
     out
+}
+
+/// Elides the middle of a value until it fits the measured pixel width.
+#[must_use]
+pub fn truncate_middle_to_width(
+    ui: &Ui,
+    text: &str,
+    font: &FontId,
+    color: Color32,
+    max_width: f32,
+) -> String {
+    let measure = |value: &str| {
+        ui.painter()
+            .layout_no_wrap(value.to_owned(), font.clone(), color)
+            .size()
+            .x
+    };
+    if measure(text) <= max_width {
+        return text.to_owned();
+    }
+    let chars = text.chars().collect::<Vec<_>>();
+    let mut keep = chars.len().saturating_sub(1);
+    while keep > 0 {
+        let head = keep.div_ceil(2);
+        let tail = keep - head;
+        let mut candidate: String = chars.iter().take(head).collect();
+        candidate.push('…');
+        candidate.extend(chars.iter().skip(chars.len() - tail));
+        if measure(&candidate) <= max_width {
+            return candidate;
+        }
+        keep -= 1;
+    }
+    "…".to_owned()
 }
 
 #[cfg(test)]

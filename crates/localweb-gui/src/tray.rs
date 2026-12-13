@@ -47,7 +47,7 @@ impl Tray {
         let icon = Icon::from_rgba(data.rgba, data.width, data.height).ok()?;
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip("LocalWeb")
+            .with_tooltip("Local Web")
             .with_icon(icon)
             .build()
             .ok()?;

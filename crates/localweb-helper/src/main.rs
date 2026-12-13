@@ -157,7 +157,7 @@ fn hosts_path() -> Result<PathBuf> {
 fn register_paths(input: Option<&Path>) -> Result<()> {
     let uid = invoking_uid()?;
     if uid == 0 {
-        bail!("LocalWeb cannot register root as an application user");
+        bail!("Local Web cannot register root as an application user");
     }
     let paths: UserPaths =
         serde_json::from_slice(&read_input(input)?).context("invalid path registration")?;
@@ -297,7 +297,7 @@ fn remove_system_integration() -> Result<()> {
         ensure_regular_root_owned(&trust)?;
         revoke_ca(store, &trust)?;
     } else {
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(unix)]
         store.untrust_certificate()?;
     }
     Ok(())
@@ -327,7 +327,7 @@ fn read_input(input: Option<&Path>) -> Result<Vec<u8>> {
 
 fn sync_hosts(input: Option<&Path>) -> Result<()> {
     let request: HostsInput = serde_json::from_slice(&read_input(input)?)
-        .context("expected a LocalWeb hosts synchronization request")?;
+        .context("expected a Local Web hosts synchronization request")?;
     let request = match request {
         HostsInput::Current(request) => request,
         HostsInput::Legacy(domains) => HostsSync {
@@ -368,8 +368,17 @@ fn install_ca(input: Option<&Path>) -> Result<()> {
         .iter_common_name()
         .next()
         .and_then(|cn| cn.as_str().ok());
-    if common_name != Some("LocalWeb Development CA") {
-        bail!("certificate subject is not LocalWeb Development CA");
+    // Accept the pre-rename common name so existing installations keep
+    // working without rotating their private CA.
+    let trusted = [
+        localweb_core::platform::CA_COMMON_NAME,
+        "LocalWeb Development CA",
+    ];
+    if !common_name.is_some_and(|name| trusted.contains(&name)) {
+        bail!(
+            "certificate subject is not {}",
+            localweb_core::platform::CA_COMMON_NAME
+        );
     }
     let store = TrustStore::detect()?;
     let trust = store.certificate_path();
@@ -377,7 +386,7 @@ fn install_ca(input: Option<&Path>) -> Result<()> {
         ensure_regular_root_owned(&trust)?;
         if fs::read(&trust)? != pem_bytes {
             bail!(
-                "a different LocalWeb CA is already trusted; refusing to overwrite it. Run `localweb ca remove` from the account that installed it after confirming no other account still relies on it"
+                "a different Local Web CA is already trusted; refusing to overwrite it. Run `localweb ca remove` from the account that installed it after confirming no other account still relies on it"
             );
         }
         store.trust_certificate()?;
@@ -396,16 +405,38 @@ fn remove_ca(input: Option<&Path>) -> Result<()> {
     }
     let store = TrustStore::detect()?;
     let trust = store.certificate_path();
-    if !trust.exists() {
+    // The macOS trust copy moved during the rename; verify the old location
+    // before revoking so another account's CA is never removed by mistake.
+    #[cfg(target_os = "macos")]
+    let trust = if trust.exists() {
+        trust
+    } else {
+        let legacy = localweb_core::platform::legacy_certificate_path();
+        if legacy.exists() {
+            legacy
+        } else {
+            store.untrust_certificate()?;
+            return Ok(());
+        }
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let trust = if trust.exists() {
+        trust
+    } else {
         // A previous attempt may have removed the anchor but failed to
         // rebuild native trust. Reconciliation must still run on retry.
-        #[cfg(all(unix, not(target_os = "macos")))]
         store.untrust_certificate()?;
         return Ok(());
-    }
+    };
+    #[cfg(windows)]
+    let trust = if trust.exists() {
+        trust
+    } else {
+        return Ok(());
+    };
     ensure_regular_root_owned(&trust)?;
     if fs::read(&trust)? != pem_bytes {
-        bail!("the trusted LocalWeb CA belongs to a different account; refusing to remove it");
+        bail!("the trusted Local Web CA belongs to a different account; refusing to remove it");
     }
     revoke_ca(store, &trust)?;
     Ok(())
@@ -423,7 +454,11 @@ fn revoke_ca(store: TrustStore, trust: &Path) -> Result<()> {
 fn revoke_native(store: TrustStore, trust: &Path) -> Result<()> {
     // The exact identity remains available until native revocation succeeds.
     store.untrust_certificate()?;
-    fs::remove_file(trust)?;
+    // macOS removes both trust copies during revocation; keep this tolerant so
+    // revoking through the legacy path does not fail on the second removal.
+    if trust.exists() {
+        fs::remove_file(trust)?;
+    }
     Ok(())
 }
 

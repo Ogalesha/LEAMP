@@ -30,7 +30,7 @@ $previousUserPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     $env:LOCALAPPDATA = Join-Path $root 'data'
-    $shimDir = Join-Path $env:LOCALAPPDATA 'LocalWeb\data\bin'
+    $shimDir = Join-Path $env:LOCALAPPDATA 'Local Web\data\bin'
     $tools = @('php', 'composer', 'node', 'npm', 'npx')
 
     $status = Invoke-Cli @('integration', 'status')
@@ -45,7 +45,7 @@ try {
             throw "install did not create $shim"
         }
         $body = Get-Content -Raw $shim
-        if ($body -notmatch 'LocalWeb shell integration') {
+        if ($body -notmatch 'Local Web shell integration') {
             throw "unmarked shim $shim"
         }
         if ($body -notmatch " shim $tool -- ") {

@@ -1,4 +1,4 @@
-//! `localweb-mcp` serves the `LocalWeb` daemon to Model Context Protocol clients.
+//! `localweb-mcp` serves the `Local Web` daemon to Model Context Protocol clients.
 //!
 //! The server speaks newline-delimited JSON-RPC 2.0 over stdin/stdout, the
 //! standard MCP stdio transport, and implements the `initialize`, `ping`,
@@ -229,10 +229,10 @@ fn initialize(params: &Value) -> Value {
         "capabilities": { "tools": {} },
         "serverInfo": {
             "name": "localweb",
-            "title": "LocalWeb",
+            "title": "Local Web",
             "version": env!("CARGO_PKG_VERSION"),
         },
-        "instructions": "Check localweb_status first. If needed, start LocalWeb with localweb_daemon_start. Add a folder with localweb_project_add, start it with localweb_project_start, and run commands with localweb_project_exec. Use the returned project URLs for HTTP and HTTPS.",
+        "instructions": "Check localweb_status first. If needed, start Local Web with localweb_daemon_start. Add a folder with localweb_project_add, start it with localweb_project_start, and run commands with localweb_project_exec. Use the returned project URLs for HTTP and HTTPS.",
     })
 }
 

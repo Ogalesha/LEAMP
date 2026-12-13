@@ -4,7 +4,7 @@
 # everything outside a project keeps using the system tools.
 #
 # The test uses its own HOME and XDG directories, so it neither touches the
-# caller's shell configuration nor any LocalWeb data already on the host.
+# caller's shell configuration nor any Local Web data already on the host.
 #
 # Usage: scripts/test-shell-integration.sh [binary-dir]
 set -euo pipefail
@@ -54,7 +54,7 @@ export SHELL=/bin/bash
 shim_dir="$XDG_DATA_HOME/localweb/bin"
 sock="$XDG_RUNTIME_DIR/localweb/localweb.sock"
 if [ -e "$sock" ]; then
-    fail "a LocalWeb daemon already owns $sock; run this test on a disposable host"
+    fail "a Local Web daemon already owns $sock; run this test on a disposable host"
 fi
 export PATH="$shim_dir:$system_bin:$PATH"
 
@@ -137,9 +137,9 @@ for tool in php composer node npm npx; do
     [ -L "$shim_dir/$tool" ] || fail "install did not create the $tool shim"
 done
 bash -n "$home/.bashrc" || fail "the managed shell block is not valid bash"
-grep -q 'BEGIN LOCALWEB SHELL' "$home/.bashrc" || fail "install did not write the shell block"
+grep -q 'BEGIN LOCAL WEB SHELL' "$home/.bashrc" || fail "install did not write the shell block"
 "$localweb" integration install > /dev/null
-expect 1 "$(grep -c 'BEGIN LOCALWEB SHELL' "$home/.bashrc")" "install is idempotent"
+expect 1 "$(grep -c 'BEGIN LOCAL WEB SHELL' "$home/.bashrc")" "install is idempotent"
 status_output=$("$localweb" integration status)
 case "$status_output" in
     *"Shims: installed"*) ;;
@@ -221,7 +221,7 @@ fi
 if command -v script > /dev/null 2>&1; then
     tty_output=$(script -qec "php -v" /dev/null 2>&1)
     case "$tty_output" in
-        *"LocalWeb:"*"localweb start"*) ;;
+        *"Local Web:"*"localweb start"*) ;;
         *) fail "the interactive fallback printed no warning: '$tty_output'" ;;
     esac
     echo "PASS a stopped daemon warns in a terminal"

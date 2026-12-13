@@ -161,7 +161,7 @@ class DownloadsTest(unittest.TestCase):
 
     def make_installers(self, root):
         names = ["localweb_0.1.3_amd64.deb", "localweb-0.1.3-1-x86_64.pkg.tar.zst",
-                 "LocalWeb-0.1.3.pkg", "localweb-0.1.3-windows-x86_64.zip"]
+                 "localweb-0.1.3-macos-universal.pkg", "localweb-0.1.3-windows-x86_64.zip"]
         for index, name in enumerate(names):
             folder = root / str(index)
             folder.mkdir(parents=True)
@@ -203,7 +203,8 @@ class DownloadsTest(unittest.TestCase):
     def test_cleanup_preserves_current_and_unrelated_assets(self):
         for name in publisher.CURRENT_ASSETS | {"notes.txt", "another-app.zip"}:
             self.assertFalse(publisher.obsolete_asset(name), name)
-        for name in ["localweb_0.1.2_amd64.deb", "LocalWeb-0.1.2.pkg",
+        for name in ["localweb_0.1.2_amd64.deb", "localweb-0.1.2-macos-universal.pkg",
+                     "LocalWeb-0.1.2.pkg", "LocalWeb-macos-universal.pkg",
                      "localweb-0.1.2-1-x86_64.pkg.tar.zst", "localweb-0.1.2-windows-x86_64.zip"]:
             self.assertTrue(publisher.obsolete_asset(name), name)
 

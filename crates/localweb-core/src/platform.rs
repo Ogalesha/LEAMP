@@ -3,8 +3,10 @@
 use crate::{LocalWebError, Result};
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
-/// Common name embedded in every generated `LocalWeb` development CA.
-pub const CA_COMMON_NAME: &str = "LocalWeb Development CA";
+/// Common name embedded in every generated `Local Web` development CA.
+pub const CA_COMMON_NAME: &str = "Local Web Development CA";
+/// Common name used by releases before the product name was normalized.
+const LEGACY_CA_COMMON_NAME: &str = "LocalWeb Development CA";
 
 /// Resolves the native Windows system directory without trusting PATH,
 /// the current directory or environment overrides.
@@ -42,7 +44,17 @@ pub fn windows_system_directory() -> std::io::Result<PathBuf> {
 
 #[cfg(target_os = "macos")]
 const MACOS_CERTIFICATE_PATH: &str =
+    "/Library/Application Support/Local Web/localweb-development-ca.crt";
+#[cfg(target_os = "macos")]
+const LEGACY_MACOS_CERTIFICATE_PATH: &str =
     "/Library/Application Support/LocalWeb/localweb-development-ca.crt";
+/// Returns the macOS trust copy written by releases before the product name
+/// was normalized.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn legacy_certificate_path() -> PathBuf {
+    PathBuf::from(LEGACY_MACOS_CERTIFICATE_PATH)
+}
 #[cfg(target_os = "macos")]
 const MACOS_KEYCHAIN: &str = "/Library/Keychains/System.keychain";
 
@@ -121,12 +133,15 @@ impl TrustStore {
         #[cfg(windows)]
         {
             let _ = self;
-            let base = std::env::var_os("LOCALAPPDATA")
-                .map_or_else(std::env::temp_dir, PathBuf::from)
-                .join("LocalWeb")
-                .join("data")
-                .join("certs");
-            base.join("localweb-development-ca.crt")
+            let data = crate::Paths::discover()
+                .map(|paths| paths.data)
+                .unwrap_or_else(|_| {
+                    std::env::var_os("LOCALAPPDATA")
+                        .map_or_else(std::env::temp_dir, PathBuf::from)
+                        .join("Local Web")
+                        .join("data")
+                });
+            data.join("certs").join("localweb-development-ca.crt")
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
@@ -168,7 +183,7 @@ impl TrustStore {
         }
     }
 
-    /// Removes `LocalWeb`'s certificate from the native trust database.
+    /// Removes `Local Web`'s certificate from the native trust database.
     ///
     /// # Errors
     /// Returns an error if the native trust command fails.
@@ -195,7 +210,13 @@ impl TrustStore {
             let Ok(bytes) = fs::read(certificate) else {
                 return false;
             };
-            if bytes.is_empty() || fs::read(self.certificate_path()).ok() != Some(bytes) {
+            if bytes.is_empty() {
+                return false;
+            }
+            // Accept the pre-rename trust copy so an upgraded install keeps
+            // reporting its existing CA as trusted until the next trust run.
+            let matches = |path: &str| fs::read(path).is_ok_and(|stored| stored == bytes);
+            if !matches(MACOS_CERTIFICATE_PATH) && !matches(LEGACY_MACOS_CERTIFICATE_PATH) {
                 return false;
             }
             macos_keychain_contains(certificate)
@@ -237,7 +258,7 @@ fn bundle_contains_certificate(expected_der: &[u8], bundle: &[u8]) -> bool {
         })
 }
 
-/// Installs the `LocalWeb` CA into the per-user NSS database used by
+/// Installs the `Local Web` CA into the per-user NSS database used by
 /// Chromium-family browsers on Linux.
 ///
 /// # Errors
@@ -257,7 +278,7 @@ pub fn install_browser_ca(certificate: &Path) -> Result<()> {
     }
 }
 
-/// Removes the `LocalWeb` CA from the per-user Linux browser NSS database.
+/// Removes the `Local Web` CA from the per-user Linux browser NSS database.
 ///
 /// # Errors
 /// Returns an error when `certutil` cannot remove an existing entry.
@@ -275,7 +296,7 @@ pub fn remove_browser_ca() -> Result<()> {
     }
 }
 
-/// Reports whether Chromium-family browsers trust the exact `LocalWeb` CA.
+/// Reports whether Chromium-family browsers trust the exact `Local Web` CA.
 #[must_use]
 pub fn browser_ca_trusted(certificate: &Path) -> bool {
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -336,7 +357,7 @@ fn install_linux_browser_ca(certificate: &Path, database: &Path) -> Result<()> {
 
     if !Path::new(NSS_CERTUTIL).is_file() {
         return Err(LocalWebError::RuntimeNotInstalled(
-            "NSS certutil (/usr/bin/certutil); reinstall the LocalWeb package".into(),
+            "NSS certutil (/usr/bin/certutil); reinstall the Local Web package".into(),
         ));
     }
     fs::create_dir_all(database)?;
@@ -351,17 +372,11 @@ fn install_linux_browser_ca(certificate: &Path, database: &Path) -> Result<()> {
         require_certutil_success(&output, "initialize the browser certificate database")?;
     }
     if linux_browser_ca_trusted(certificate, database) {
+        remove_linux_browser_nickname(database, LEGACY_CA_COMMON_NAME)?;
         return Ok(());
     }
-    if linux_browser_nickname_exists(database) {
-        let output = Command::new(NSS_CERTUTIL)
-            .args(["-D", "-d"])
-            .arg(&database_argument)
-            .args(["-n", CA_COMMON_NAME])
-            .stdin(Stdio::null())
-            .output()?;
-        require_certutil_success(&output, "replace the browser CA")?;
-    }
+    remove_linux_browser_nickname(database, CA_COMMON_NAME)?;
+    remove_linux_browser_nickname(database, LEGACY_CA_COMMON_NAME)?;
     let output = Command::new(NSS_CERTUTIL)
         .args(["-A", "-d"])
         .arg(&database_argument)
@@ -372,7 +387,7 @@ fn install_linux_browser_ca(certificate: &Path, database: &Path) -> Result<()> {
     require_certutil_success(&output, "install the browser CA")?;
     if !linux_browser_ca_trusted(certificate, database) {
         return Err(LocalWebError::Service(
-            "certutil completed but Brave/Chromium does not trust the LocalWeb CA".into(),
+            "certutil completed but Brave/Chromium does not trust the Local Web CA".into(),
         ));
     }
     Ok(())
@@ -380,24 +395,33 @@ fn install_linux_browser_ca(certificate: &Path, database: &Path) -> Result<()> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn remove_linux_browser_ca(database: &Path) -> Result<()> {
-    if !database.join("cert9.db").is_file() || !linux_browser_nickname_exists(database) {
+    if !database.join("cert9.db").is_file() {
+        return Ok(());
+    }
+    remove_linux_browser_nickname(database, CA_COMMON_NAME)?;
+    remove_linux_browser_nickname(database, LEGACY_CA_COMMON_NAME)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn remove_linux_browser_nickname(database: &Path, nickname: &str) -> Result<()> {
+    if !linux_browser_nickname_exists(database, nickname) {
         return Ok(());
     }
     let output = Command::new(NSS_CERTUTIL)
         .args(["-D", "-d"])
         .arg(nss_database_argument(database))
-        .args(["-n", CA_COMMON_NAME])
+        .args(["-n", nickname])
         .stdin(std::process::Stdio::null())
         .output()?;
     require_certutil_success(&output, "remove the browser CA")
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn linux_browser_nickname_exists(database: &Path) -> bool {
+fn linux_browser_nickname_exists(database: &Path, nickname: &str) -> bool {
     Command::new(NSS_CERTUTIL)
         .args(["-L", "-d"])
         .arg(nss_database_argument(database))
-        .args(["-n", CA_COMMON_NAME])
+        .args(["-n", nickname])
         .stdin(std::process::Stdio::null())
         .output()
         .is_ok_and(|output| output.status.success())
@@ -468,6 +492,16 @@ fn require_certutil_success(output: &std::process::Output, action: &str) -> Resu
 #[cfg(target_os = "macos")]
 fn macos_trust() -> Result<()> {
     let certificate = TrustStore::Macos.certificate_path();
+    // Move the pre-rename trust copy once so the keychain entry can be
+    // replaced without losing the CA material if the migration is interrupted.
+    if !certificate.exists() && Path::new(LEGACY_MACOS_CERTIFICATE_PATH).exists() {
+        let _ = fs::rename(LEGACY_MACOS_CERTIFICATE_PATH, &certificate);
+    }
+    // Replace the old common-name entry only after the new copy is in place.
+    if certificate.exists() {
+        let _ = fs::remove_file(LEGACY_MACOS_CERTIFICATE_PATH);
+        let _ = macos_delete_cn(LEGACY_CA_COMMON_NAME);
+    }
     if macos_keychain_contains(&certificate) {
         return Ok(());
     }
@@ -478,7 +512,7 @@ fn macos_trust() -> Result<()> {
         .status()?;
     if !status.success() {
         return Err(LocalWebError::Service(
-            "security add-trusted-cert failed to trust the LocalWeb CA".into(),
+            "security add-trusted-cert failed to trust the Local Web CA".into(),
         ));
     }
     Ok(())
@@ -486,41 +520,55 @@ fn macos_trust() -> Result<()> {
 
 #[cfg(target_os = "macos")]
 fn macos_untrust() -> Result<()> {
-    let certificate = TrustStore::Macos.certificate_path();
-    let fingerprint = sha1_fingerprint(&certificate).ok_or_else(|| {
-        LocalWebError::Service("cannot identify the HTTPS certificate to revoke".into())
-    })?;
-    if !macos_certificate_present(&fingerprint)? {
-        return Ok(());
-    }
-    let output = Command::new("/usr/bin/security")
-        .args(["delete-certificate", "-Z", &fingerprint, MACOS_KEYCHAIN])
-        .output()?;
-    if !output.status.success() {
-        return Err(LocalWebError::Service(format!(
-            "could not revoke HTTPS trust: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
-    if macos_certificate_present(&fingerprint)? {
+    macos_delete_cn(CA_COMMON_NAME)?;
+    macos_delete_cn(LEGACY_CA_COMMON_NAME)?;
+    if macos_cn_present(CA_COMMON_NAME)? || macos_cn_present(LEGACY_CA_COMMON_NAME)? {
         return Err(LocalWebError::Service(
             "macOS still trusts the HTTPS certificate".into(),
         ));
     }
+    let _ = fs::remove_file(MACOS_CERTIFICATE_PATH);
+    let _ = fs::remove_file(LEGACY_MACOS_CERTIFICATE_PATH);
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn macos_certificate_present(fingerprint: &str) -> Result<bool> {
+fn macos_delete_cn(common_name: &str) -> Result<()> {
     let output = Command::new("/usr/bin/security")
-        .args([
-            "find-certificate",
-            "-Z",
-            "-a",
-            "-c",
-            CA_COMMON_NAME,
-            MACOS_KEYCHAIN,
-        ])
+        .args(["delete-certificate", "-c", common_name, MACOS_KEYCHAIN])
+        .output()?;
+    if output.status.success() || output.status.code() == Some(44) {
+        return Ok(());
+    }
+    Err(LocalWebError::Service(format!(
+        "could not revoke HTTPS trust: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    )))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_cn_present(common_name: &str) -> Result<bool> {
+    let output = Command::new("/usr/bin/security")
+        .args(["find-certificate", "-a", "-c", common_name, MACOS_KEYCHAIN])
+        .output()?;
+    if output.status.success() {
+        return Ok(true);
+    }
+    if output.status.code() == Some(44) {
+        return Ok(false);
+    }
+    Err(LocalWebError::Service(format!(
+        "cannot inspect HTTPS trust: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    )))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_certificate_present(fingerprint: &str) -> Result<bool> {
+    // Search every system certificate rather than filtering by common name:
+    // an existing CA keeps its pre-rename subject and must still count.
+    let output = Command::new("/usr/bin/security")
+        .args(["find-certificate", "-Z", "-a", MACOS_KEYCHAIN])
         .output()?;
     if !output.status.success() {
         // errSecItemNotFound (-25300), represented by security's exit status.
@@ -714,7 +762,7 @@ mod windows_tests {
         ca.ensure_ca().unwrap();
         let cleanup = Cleanup(ca.cert.clone());
         println!(
-            "LocalWeb test CA thumbprint: {}",
+            "Local Web test CA thumbprint: {}",
             windows_sha1_fingerprint(&ca.cert).unwrap()
         );
         assert!(!TrustStore::Windows.trusted(&ca.cert));

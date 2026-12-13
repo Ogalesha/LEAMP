@@ -1,8 +1,33 @@
 # Changelog
 
-All notable changes to LocalWeb are documented here. The format follows
+All notable changes to Local Web are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Changed
+
+- The product is now consistently written as Local Web, including the desktop
+  entry, Linux icon and bundle identifiers, the macOS application bundle and
+  installer names, the Windows data root and scheduled task, the hosts and
+  shell-integration markers, and the development CA name. Existing installs
+  migrate automatically: the previous markers, data root, task, CA and
+  application paths are still recognized and replaced during the upgrade.
+- The desktop layout now caps the working column at 1160 px and centers it on
+  wide windows, shares ledger columns between the header and rows, wraps or
+  elides text instead of overflowing in every language, and right-aligns
+  primary actions in forms, dialogs and pickers.
+- Hover transitions use a 120 ms animation, status chips have a stable width,
+  and the English running badge reads Active.
+- `DESIGN.md` documents the shipped blue and navy palette with measured
+  contrast ratios, spacing, ledger and motion rules.
+
+### Fixed
+
+- Text no longer overflows the ledger, banner, form and dialog layouts at the
+  minimum window size, including Greek, Albanian and other long translations.
+- Muted status text meets the contrast requirement on every surface.
 
 ## [0.1.6] - 2026-11-18
 

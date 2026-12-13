@@ -1,6 +1,6 @@
 #!/bin/sh
-# Install the LocalWeb application icon at every standard hicolor size.
-# Desktop shells resolve `io.localweb.LocalWeb` through the theme index, and
+# Install the Local Web application icon at every standard hicolor size.
+# Desktop shells resolve `io.localweb.localweb` through the theme index, and
 # 1024x1024 is not one of the indexed hicolor directories.
 set -eu
 
@@ -18,7 +18,7 @@ source_root="$brand_dir/hicolor"
 }
 
 installed=0
-for icon in "$source_root"/*/apps/io.localweb.LocalWeb.png; do
+for icon in "$source_root"/*/apps/io.localweb.localweb.png; do
     [ -f "$icon" ] || continue
     relative=${icon#"$source_root"/}
     install -D -m 0644 "$icon" "$hicolor_dir/$relative"
@@ -26,6 +26,6 @@ for icon in "$source_root"/*/apps/io.localweb.LocalWeb.png; do
 done
 
 [ "$installed" -gt 0 ] || {
-    echo "No hicolor LocalWeb icons found under $source_root" >&2
+    echo "No hicolor Local Web icons found under $source_root" >&2
     exit 2
 }

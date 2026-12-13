@@ -1,4 +1,4 @@
-# Arch install/remove hooks for LocalWeb. Removal stops everything LocalWeb
+# Arch install/remove hooks for Local Web. Removal stops everything Local Web
 # owns and drops its system integration. Per-user data (projects, databases,
 # configurations and private CA keys) is never deleted automatically: package
 # removal is not consent to destroy it. Use `localweb data purge` instead.
@@ -65,15 +65,15 @@ pre_remove() {
     # Drop the managed /etc/hosts block, preserving everything else.
     if [ -f /etc/hosts ]; then
         awk '
-            /^# BEGIN LOCALWEB - DO NOT EDIT$/ { skip=1; next }
-            /^# END LOCALWEB$/ { skip=0; next }
+            /^# BEGIN LOCAL WEB - DO NOT EDIT$/ || /^# BEGIN LOCALWEB - DO NOT EDIT$/ { skip=1; next }
+            /^# END LOCAL WEB$/ || /^# END LOCALWEB$/ { skip=0; next }
             !skip { print }
         ' /etc/hosts > /etc/hosts.localweb-tmp &&
             cat /etc/hosts.localweb-tmp > /etc/hosts &&
             rm -f /etc/hosts.localweb-tmp
     fi
 
-    # Remove only LocalWeb's CA from both Chromium NSS locations for each
+    # Remove only Local Web's CA from both Chromium NSS locations for each
     # registered account. Keep the databases and all unrelated certificates.
     if [ -x /usr/bin/certutil ]; then
         for registry in /var/lib/localweb/users/*.paths; do
@@ -90,12 +90,15 @@ pre_remove() {
                 [ -f "$database/cert9.db" ] || continue
                 runuser -u "$user" -- /usr/bin/certutil \
                     -D -d "sql:$database" \
+                    -n "Local Web Development CA" 2>/dev/null || true
+                runuser -u "$user" -- /usr/bin/certutil \
+                    -D -d "sql:$database" \
                     -n "LocalWeb Development CA" 2>/dev/null || true
             done
         done
     fi
 
-    # Drop the LocalWeb CA from the p11-kit trust store.
+    # Drop the Local Web CA from the p11-kit trust store.
     rm -f /etc/ca-certificates/trust-source/anchors/localweb-development-ca.crt
     if command -v trust >/dev/null 2>&1; then
         trust extract-compat 2>/dev/null || true

@@ -164,13 +164,14 @@ assert_cleanup() {
     test ! -e /var/lib/localweb
     for database in "$HOME/.pki/nssdb" "$HOME/.local/share/pki/nssdb"; do
         [ -f "$database/cert9.db" ] || continue
-        if /usr/bin/certutil -L -d "sql:$database" -n 'LocalWeb Development CA' >/dev/null 2>&1; then
-            echo "LocalWeb CA was retained in $database after removal" >&2
+        if /usr/bin/certutil -L -d "sql:$database" -n 'Local Web Development CA' >/dev/null 2>&1; then
+            echo "Local Web CA was retained in $database after removal" >&2
             return 1
         fi
     done
     python3 - <<'PY'
 from pathlib import Path
+assert '# BEGIN LOCAL WEB' not in Path('/etc/hosts').read_text()
 assert '# BEGIN LOCALWEB' not in Path('/etc/hosts').read_text()
 PY
 }

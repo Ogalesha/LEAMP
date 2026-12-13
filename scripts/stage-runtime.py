@@ -196,7 +196,7 @@ def main():
         path = Path(os.environ.get(env, default))
         if path.is_dir():
             # Exclude privileged PAM helpers and optional plugins that need
-            # host-only support libraries; LocalWeb does not configure them.
+            # host-only support libraries; Local Web does not configure them.
             copy_tree(
                 path,
                 dest,
@@ -216,7 +216,7 @@ def main():
     for name in ["postgres", "initdb", "psql", "pg_dump", "pg_restore"]:
         copy_file(pg_bin / name, native / pg_bin.relative_to(pg_prefix) / name)
     copy_tree(pg_share, native / pg_share.relative_to(pg_prefix))
-    # Procedural-language modules require host interpreters that LocalWeb
+    # Procedural-language modules require host interpreters that Local Web
     # does not bundle. Keep PostgreSQL's native/core extensions only.
     copy_tree(
         pg_lib,

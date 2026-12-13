@@ -287,7 +287,7 @@ async fn route_request(
 
 fn page(status: StatusCode, heading: &str, detail: &str) -> Response<GatewayBody> {
     let body = format!(
-        "<!doctype html><meta charset=utf-8><title>LocalWeb</title><h1>{heading}</h1><p>{detail}</p>"
+        "<!doctype html><meta charset=utf-8><title>Local Web</title><h1>{heading}</h1><p>{detail}</p>"
     );
     Response::builder()
         .status(status)

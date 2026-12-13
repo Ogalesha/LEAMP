@@ -83,7 +83,7 @@ function Invoke-CliQuiet([string[]]$arguments, [int]$timeoutSeconds = 60) {
 }
 
 function Get-DaemonTask {
-    return Get-ScheduledTask -TaskName 'LocalWeb Daemon' -ErrorAction SilentlyContinue
+    return Get-ScheduledTask -TaskName 'Local Web Daemon' -ErrorAction SilentlyContinue
 }
 
 function Test-TaskEnabled {
@@ -122,7 +122,7 @@ function Wait-DaemonReady {
 }
 
 function Get-DaemonLog {
-    $log = Join-Path $env:LOCALAPPDATA 'LocalWeb\state\logs\daemon.log'
+    $log = Join-Path $env:LOCALAPPDATA 'Local Web\state\logs\daemon.log'
     if (-not (Test-Path $log)) {
         return 'daemon.log missing'
     }
@@ -140,8 +140,8 @@ $previousData = $env:LOCALAPPDATA
 $previousRuntime = $env:LOCALWEB_RUNTIME_DIR
 $unrelated = $null
 if (Get-DaemonTask) {
-    Write-Host '::error title=Windows lifecycle (fixture)::Runner already has a LocalWeb task.'
-    throw 'Lifecycle fixture requires a fresh runner without a LocalWeb task.'
+    Write-Host '::error title=Windows lifecycle (fixture)::Runner already has a Local Web task.'
+    throw 'Lifecycle fixture requires a fresh runner without a Local Web task.'
 }
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
@@ -217,7 +217,7 @@ try {
     if ($unrelated -and -not $unrelated.HasExited) {
         Stop-Process -Id $unrelated.Id -Force -ErrorAction SilentlyContinue
     }
-    Unregister-ScheduledTask -TaskName 'LocalWeb Daemon' -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'Local Web Daemon' -Confirm:$false -ErrorAction SilentlyContinue
     $env:LOCALAPPDATA = $previousData
     $env:LOCALWEB_RUNTIME_DIR = $previousRuntime
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue

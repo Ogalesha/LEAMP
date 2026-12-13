@@ -50,17 +50,17 @@ pub(crate) fn definitions() -> Value {
     json!([
         {
             "name": "localweb_status",
-            "description": "Show LocalWeb, HTTPS gateway and project status.",
+            "description": "Show Local Web, HTTPS gateway and project status.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
             "name": "localweb_daemon_start",
-            "description": "Start or restart LocalWeb and wait until it is ready.",
+            "description": "Start or restart Local Web and wait until it is ready.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
             "name": "localweb_daemon_shutdown",
-            "description": "Stop LocalWeb and its services.",
+            "description": "Stop Local Web and its services.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
@@ -180,7 +180,7 @@ pub(crate) fn definitions() -> Value {
                     },
                     "autostart": {
                         "type": "boolean",
-                        "description": "Start the project when LocalWeb starts",
+                        "description": "Start the project when Local Web starts",
                     },
                     "sync_hosts": {
                         "type": "boolean",
@@ -192,7 +192,7 @@ pub(crate) fn definitions() -> Value {
         },
         {
             "name": "localweb_project_remove",
-            "description": "Stop and remove a project from LocalWeb, then sync domains. Keep source files and databases.",
+            "description": "Stop and remove a project from Local Web, then sync domains. Keep source files and databases.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -268,7 +268,7 @@ pub(crate) fn definitions() -> Value {
         },
         {
             "name": "localweb_ca_install",
-            "description": "Trust LocalWeb's HTTPS certificate. Requires administrator approval.",
+            "description": "Trust Local Web's HTTPS certificate. Requires administrator approval.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
@@ -278,7 +278,7 @@ pub(crate) fn definitions() -> Value {
         },
         {
             "name": "localweb_login_autostart",
-            "description": "Turn LocalWeb login autostart on or off.",
+            "description": "Turn Local Web login autostart on or off.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -476,7 +476,7 @@ pub(crate) async fn call(name: &str, arguments: &Value) -> Result<String, String
 
 /// Resolves the per-user directories used by every tool.
 fn paths() -> Result<Paths, String> {
-    Paths::discover().map_err(|error| format!("cannot resolve LocalWeb directories: {error}"))
+    Paths::discover().map_err(|error| format!("cannot resolve Local Web directories: {error}"))
 }
 
 /// Sends one request with a timeout and unwraps daemon-reported errors.
@@ -489,8 +489,8 @@ async fn daemon(request: Request) -> Result<Response, String> {
 async fn converse(paths: &Paths, request: Request) -> Result<Response, String> {
     let response = timeout(DAEMON_TIMEOUT, send_request(paths, request))
         .await
-        .map_err(|_elapsed| "LocalWeb did not respond in time. The operation may still complete. Check localweb_status and the project before retrying.".to_owned())?
-        .map_err(|error| format!("Can't reach LocalWeb ({error}). Check localweb_status before restarting."))?;
+        .map_err(|_elapsed| "Local Web did not respond in time. The operation may still complete. Check localweb_status and the project before retrying.".to_owned())?
+        .map_err(|error| format!("Can't reach Local Web ({error}). Check localweb_status before restarting."))?;
     if let Response::Error { code, message } = &response {
         return Err(format!("{code}: {message}"));
     }
@@ -516,11 +516,11 @@ async fn status() -> Result<String, String> {
             if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => render(&json!({
                 "daemon_running": false,
                 "error": error.to_string(),
-                "hint": "Call localweb_daemon_start to start LocalWeb.",
+                "hint": "Call localweb_daemon_start to start Local Web.",
             })),
-        Ok(Err(error)) => Err(format!("LocalWeb state is unknown: {error}. Check again before restarting.")),
+        Ok(Err(error)) => Err(format!("Local Web state is unknown: {error}. Check again before restarting.")),
         Ok(Ok(_)) => Err(unexpected()),
-        Err(_) => Err("LocalWeb state is unknown: the status request timed out. Check again before restarting.".into()),
+        Err(_) => Err("Local Web state is unknown: the status request timed out. Check again before restarting.".into()),
     }
 }
 
@@ -534,7 +534,7 @@ async fn daemon_start() -> Result<String, String> {
         match converse(&paths, Request::Status).await {
             Ok(Response::Status(status)) if status.ready => return render(&status),
             Ok(Response::Status(_)) => {
-                "LocalWeb is still restoring projects".clone_into(&mut last);
+                "Local Web is still restoring projects".clone_into(&mut last);
             }
             Ok(_) => last = unexpected(),
             Err(reason) => last = reason,
@@ -545,7 +545,7 @@ async fn daemon_start() -> Result<String, String> {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     Err(format!(
-        "LocalWeb did not become ready after startup: {last}"
+        "Local Web did not become ready after startup: {last}"
     ))
 }
 
@@ -774,7 +774,7 @@ fn resolve_program(spec: &ExecutionSpec, tool: &str) -> Result<(PathBuf, Vec<OsS
             let phar = spec
                 .composer_phar
                 .clone()
-                .ok_or("Composer 2 is not installed in the LocalWeb runtime")?;
+                .ok_or("Composer 2 is not installed in the Local Web runtime")?;
             let mut prefix = php_prefix(spec);
             prefix.push(phar.into());
             Ok((spec.php.clone(), prefix))
@@ -912,7 +912,7 @@ async fn login_autostart(arguments: &Value) -> Result<String, String> {
         .ok_or("missing required boolean argument `enable`")?;
     let action = if enable { "enable" } else { "disable" };
     run_cli(&["autostart", action]).await?;
-    Ok(format!("LocalWeb login autostart {action}d"))
+    Ok(format!("Local Web login autostart {action}d"))
 }
 
 /// Sends one database request with the long engine budget.
@@ -921,10 +921,10 @@ async fn database_daemon(request: Request) -> Result<Response, String> {
     let response = timeout(DAEMON_DATABASE_TIMEOUT, send_request(&paths, request))
         .await
         .map_err(|_elapsed| {
-            "LocalWeb did not finish the database operation in time. The operation may still complete. Check localweb_database_snapshots and the project database before retrying."
+            "Local Web did not finish the database operation in time. The operation may still complete. Check localweb_database_snapshots and the project database before retrying."
                 .to_owned()
         })?
-        .map_err(|error| format!("Can't reach LocalWeb ({error}). Check localweb_status before retrying."))?;
+        .map_err(|error| format!("Can't reach Local Web ({error}). Check localweb_status before retrying."))?;
     if let Response::Error { code, message } = &response {
         return Err(format!("{code}: {message}"));
     }
@@ -1177,7 +1177,7 @@ fn helper_path() -> Result<PathBuf, String> {
     if development.is_file() {
         return Ok(development);
     }
-    Err("localweb-helper is missing; install the LocalWeb package".to_owned())
+    Err("localweb-helper is missing; install the Local Web package".to_owned())
 }
 
 /// Reads one required string argument.

@@ -60,7 +60,7 @@ try {
             throw 'The Windows CA integration test exceeded three minutes.'
         }
         $output = Get-Content $stdout -Raw -ErrorAction SilentlyContinue
-        if ($output -match 'LocalWeb test CA thumbprint: ([A-F0-9]{40})') {
+        if ($output -match 'Local Web test CA thumbprint: ([A-F0-9]{40})') {
             [LocalWebTestConsent]::AcceptExactCertificate($Matches[1])
         }
         Start-Sleep -Milliseconds 200

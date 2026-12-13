@@ -248,6 +248,6 @@ jobs:
           Path('SHA256SUMS').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(packages)))
           PY
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "LocalWeb $version" --notes-file CHANGELOG.md
+            gh release create "$TAG" --verify-tag --title "Local Web $version" --notes-file CHANGELOG.md
           fi
           gh release upload "$TAG" release-files/*/*.deb release-files/*/*.pkg.tar.zst release-files/*/*.pkg release-files/*/*.zip SHA256SUMS

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the LocalWeb macOS installer (.pkg).
+# Builds the Local Web macOS installer (.pkg).
 #
 # Must run on macOS with Xcode command line tools installed:
 #   sh packaging/macos/build-pkg.sh
@@ -11,7 +11,7 @@
 #
 # The resulting package installs the CLI, daemon, gateway, helper and MCP
 # server into /usr/local/libexec/localweb plus a `localweb` symlink, and the
-# GUI as /Applications/LocalWeb.app. Per-user setup (LaunchAgents, CA, hosts)
+# GUI as /Applications/Local Web.app. Per-user setup (LaunchAgents, CA, hosts)
 # still happens through `localweb setup`.
 
 set -eu
@@ -37,8 +37,8 @@ install -d \
     "$stage/usr/local/libexec/localweb" \
     "$stage/usr/local/bin" \
     "$stage/usr/local/share/doc/localweb" \
-    "$stage/Applications/LocalWeb.app/Contents/MacOS" \
-    "$stage/Applications/LocalWeb.app/Contents/Resources"
+    "$stage/Applications/Local Web.app/Contents/MacOS" \
+    "$stage/Applications/Local Web.app/Contents/Resources"
 
 for binary in localweb localwebd localweb-gateway localweb-helper localweb-mcp; do
     install -m 0755 "$bin_dir/$binary" "$stage/usr/local/libexec/localweb/$binary"
@@ -46,7 +46,7 @@ done
 ln -s ../libexec/localweb/localweb "$stage/usr/local/bin/localweb"
 install -m 0755 "$workspace/packaging/macos/uninstall.sh" "$stage/usr/local/bin/localweb-uninstall"
 
-app="$stage/Applications/LocalWeb.app"
+app="$stage/Applications/Local Web.app"
 install -m 0755 "$bin_dir/localweb-gui" "$app/Contents/MacOS/localweb-gui"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -54,12 +54,12 @@ cat > "$app/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleDisplayName</key><string>LocalWeb</string>
+    <key>CFBundleDisplayName</key><string>Local Web</string>
     <key>CFBundleExecutable</key><string>localweb-gui</string>
-    <key>CFBundleIconFile</key><string>LocalWeb</string>
-    <key>CFBundleIdentifier</key><string>io.localweb.LocalWeb</string>
+    <key>CFBundleIconFile</key><string>localweb</string>
+    <key>CFBundleIdentifier</key><string>io.localweb.localweb</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>LocalWeb</string>
+    <key>CFBundleName</key><string>Local Web</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
@@ -70,7 +70,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 
 if command -v iconutil >/dev/null && command -v sips >/dev/null; then
-    iconset=$(mktemp -d)/LocalWeb.iconset
+    iconset=$(mktemp -d)/localweb.iconset
     mkdir -p "$iconset"
     for size in 16 32 128 256 512; do
         double=$((size * 2))
@@ -79,7 +79,7 @@ if command -v iconutil >/dev/null && command -v sips >/dev/null; then
         sips -z "$double" "$double" "$workspace/assets/brand/localweb-icon.png" \
             --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
     done
-    iconutil -c icns "$iconset" -o "$app/Contents/Resources/LocalWeb.icns"
+    iconutil -c icns "$iconset" -o "$app/Contents/Resources/localweb.icns"
     rm -rf "${iconset%/*}"
 fi
 
@@ -93,17 +93,17 @@ install -m 0644 "$workspace/docs/macos-porting.md" "$stage/usr/local/share/doc/l
 mkdir -p "$workspace/dist"
 pkgbuild \
     --root "$stage" \
-    --identifier dev.localweb.pkg \
+    --identifier io.localweb.pkg \
     --version "$version" \
     --install-location / \
-    "$workspace/dist/LocalWeb-$version.pkg"
+    "$workspace/dist/localweb-$version-macos-universal.pkg"
 
-pkgutil --payload-files "$workspace/dist/LocalWeb-$version.pkg" |
-    grep -q "Applications/LocalWeb.app/Contents/MacOS/localweb-gui" || {
-    echo "the package payload is missing the LocalWeb.app GUI" >&2
+pkgutil --payload-files "$workspace/dist/localweb-$version-macos-universal.pkg" |
+    grep -q "Applications/Local Web.app/Contents/MacOS/localweb-gui" || {
+    echo "the package payload is missing the Local Web.app GUI" >&2
     exit 1
 }
 
-echo "Built $workspace/dist/LocalWeb-$version.pkg"
-echo "Next: sudo installer -pkg \"$workspace/dist/LocalWeb-$version.pkg\" -target /"
+echo "Built $workspace/dist/localweb-$version-macos-universal.pkg"
+echo "Next: sudo installer -pkg \"$workspace/dist/localweb-$version-macos-universal.pkg\" -target /"
 echo "Then, as the desktop user: localweb setup && localweb ca install && localweb start"

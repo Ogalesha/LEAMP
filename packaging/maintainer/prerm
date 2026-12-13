@@ -50,7 +50,7 @@ case "${1:-}" in
         if [ -x /usr/lib/localweb/localweb-helper ]; then
             if ! DPKG_MAINTSCRIPT_PACKAGE=localweb DPKG_MAINTSCRIPT_NAME=prerm \
                 /usr/lib/localweb/localweb-helper package-remove; then
-                echo "warning: LocalWeb system integration cleanup was incomplete" >&2
+                echo "warning: Local Web system integration cleanup was incomplete" >&2
             fi
         fi
 
@@ -71,6 +71,9 @@ case "${1:-}" in
                 [ -n "$user" ] || continue
                 for database in "$user_home/.pki/nssdb" "$user_home/.local/share/pki/nssdb"; do
                     [ -f "$database/cert9.db" ] || continue
+                    runuser -u "$user" -- /usr/bin/certutil \
+                        -D -d "sql:$database" \
+                        -n "Local Web Development CA" 2>/dev/null || true
                     runuser -u "$user" -- /usr/bin/certutil \
                         -D -d "sql:$database" \
                         -n "LocalWeb Development CA" 2>/dev/null || true

@@ -1,5 +1,5 @@
 [Unit]
-Description=LocalWeb user daemon
+Description=Local Web user daemon
 Documentation=file:/usr/share/doc/localweb/README.md
 After=default.target
 

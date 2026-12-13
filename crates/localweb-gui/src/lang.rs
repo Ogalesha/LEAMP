@@ -41,7 +41,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Every language in display order (alphabetical by selector initials).
+    /// Every language in display order.
     #[rustfmt::skip]
     pub const ALL: [Self; 14] = [
         Self::Shqip, Self::English, Self::Spanish, Self::French, Self::Greek,
@@ -75,7 +75,7 @@ impl Lang {
         match self {
             Self::English => "EN",
             Self::Italiano => "IT",
-            Self::Shqip => "AL",
+            Self::Shqip => "SQ",
             Self::Spanish => "ES",
             Self::French => "FR",
             Self::Portuguese => "PT",
@@ -83,7 +83,7 @@ impl Lang {
             Self::Polish => "PL",
             Self::Ukrainian => "UK",
             Self::Turkish => "TR",
-            Self::Greek => "GR",
+            Self::Greek => "EL",
             Self::Hindi => "HI",
             Self::Chinese => "ZH",
             Self::Swedish => "SV",
@@ -142,39 +142,39 @@ impl Lang {
 
     pub fn setup_body(self) -> &'static str {
         match self {
-            Self::English => "Set up LocalWeb to run your projects.",
-            Self::Italiano => "Configura LocalWeb per avviare i progetti.",
-            Self::Shqip => "Konfiguro LocalWeb për të nisur projektet.",
-            Self::Spanish => "Configura LocalWeb para ejecutar tus proyectos.",
-            Self::French => "Configurez LocalWeb pour lancer vos projets.",
-            Self::Portuguese => "Configure o LocalWeb para executar os seus projetos.",
-            Self::Russian => "Настройте LocalWeb, чтобы запускать проекты.",
-            Self::Polish => "Skonfiguruj LocalWeb, aby uruchamiać projekty.",
-            Self::Ukrainian => "Налаштуйте LocalWeb, щоб запускати проєкти.",
-            Self::Turkish => "Projeleri çalıştırmak için LocalWeb’i kurun.",
-            Self::Greek => "Ρυθμίστε το LocalWeb για να εκτελέσετε έργα.",
-            Self::Hindi => "प्रोजेक्ट चलाने के लिए LocalWeb सेट अप करें।",
-            Self::Chinese => "设置 LocalWeb 以运行项目。",
-            Self::Swedish => "Konfigurera LocalWeb för att köra projekt.",
+            Self::English => "Set up Local Web to run your projects.",
+            Self::Italiano => "Configura Local Web per avviare i progetti.",
+            Self::Shqip => "Konfiguro Local Web për të nisur projektet.",
+            Self::Spanish => "Configura Local Web para ejecutar tus proyectos.",
+            Self::French => "Configurez Local Web pour lancer vos projets.",
+            Self::Portuguese => "Configure o Local Web para executar os seus projetos.",
+            Self::Russian => "Настройте Local Web, чтобы запускать проекты.",
+            Self::Polish => "Skonfiguruj Local Web, aby uruchamiać projekty.",
+            Self::Ukrainian => "Налаштуйте Local Web, щоб запускати проєкти.",
+            Self::Turkish => "Projeleri çalıştırmak için Local Web’i kurun.",
+            Self::Greek => "Ρυθμίστε το Local Web για να εκτελέσετε έργα.",
+            Self::Hindi => "प्रोजेक्ट चलाने के लिए Local Web सेट अप करें।",
+            Self::Chinese => "设置 Local Web 以运行项目。",
+            Self::Swedish => "Konfigurera Local Web för att köra projekt.",
         }
     }
 
     pub fn projects_offline(self) -> &'static str {
         match self {
-            Self::English => "Projects appear when LocalWeb is running.",
-            Self::Italiano => "I progetti compaiono quando LocalWeb è avviato.",
-            Self::Shqip => "Projektet shfaqen kur LocalWeb është aktiv.",
-            Self::Spanish => "Los proyectos aparecen cuando LocalWeb está en ejecución.",
-            Self::French => "Les projets apparaissent lorsque LocalWeb fonctionne.",
-            Self::Portuguese => "Os projetos aparecem quando o LocalWeb está em execução.",
-            Self::Russian => "Проекты появятся после запуска LocalWeb.",
-            Self::Polish => "Projekty pojawią się po uruchomieniu LocalWeb.",
-            Self::Ukrainian => "Проєкти з’являться після запуску LocalWeb.",
-            Self::Turkish => "Projeler LocalWeb çalışırken görünür.",
-            Self::Greek => "Τα έργα εμφανίζονται όταν εκτελείται το LocalWeb.",
-            Self::Hindi => "LocalWeb चलने पर प्रोजेक्ट दिखाई देंगे।",
-            Self::Chinese => "运行 LocalWeb 后将显示项目。",
-            Self::Swedish => "Projekt visas när LocalWeb körs.",
+            Self::English => "Projects appear when Local Web is running.",
+            Self::Italiano => "I progetti compaiono quando Local Web è avviato.",
+            Self::Shqip => "Projektet shfaqen kur Local Web është aktiv.",
+            Self::Spanish => "Los proyectos aparecen cuando Local Web está en ejecución.",
+            Self::French => "Les projets apparaissent lorsque Local Web fonctionne.",
+            Self::Portuguese => "Os projetos aparecem quando o Local Web está em execução.",
+            Self::Russian => "Проекты появятся после запуска Local Web.",
+            Self::Polish => "Projekty pojawią się po uruchomieniu Local Web.",
+            Self::Ukrainian => "Проєкти з’являться після запуску Local Web.",
+            Self::Turkish => "Projeler Local Web çalışırken görünür.",
+            Self::Greek => "Τα έργα εμφανίζονται όταν εκτελείται το Local Web.",
+            Self::Hindi => "Local Web चलने पर प्रोजेक्ट दिखाई देंगे।",
+            Self::Chinese => "运行 Local Web 后将显示项目。",
+            Self::Swedish => "Projekt visas när Local Web körs.",
         }
     }
 
@@ -276,38 +276,38 @@ impl Lang {
     pub fn nav_running(self) -> &'static str {
         match self {
             Self::English => copy::RUNNING,
-            Self::Italiano => "LocalWeb connesso",
-            Self::Shqip => "LocalWeb i lidhur",
-            Self::Spanish => "LocalWeb conectado",
-            Self::French => "LocalWeb connecté",
-            Self::Portuguese => "LocalWeb ligado",
-            Self::Russian => "LocalWeb подключён",
-            Self::Polish => "LocalWeb połączony",
-            Self::Ukrainian => "LocalWeb під'єднано",
-            Self::Turkish => "LocalWeb bağlı",
-            Self::Greek => "LocalWeb συνδεδεμένο",
-            Self::Hindi => "LocalWeb जुड़ा है",
-            Self::Chinese => "LocalWeb 已连接",
-            Self::Swedish => "LocalWeb ansluten",
+            Self::Italiano => "Local Web connesso",
+            Self::Shqip => "Local Web i lidhur",
+            Self::Spanish => "Local Web conectado",
+            Self::French => "Local Web connecté",
+            Self::Portuguese => "Local Web ligado",
+            Self::Russian => "Local Web подключён",
+            Self::Polish => "Local Web połączony",
+            Self::Ukrainian => "Local Web під'єднано",
+            Self::Turkish => "Local Web bağlı",
+            Self::Greek => "Local Web συνδεδεμένο",
+            Self::Hindi => "Local Web जुड़ा है",
+            Self::Chinese => "Local Web 已连接",
+            Self::Swedish => "Local Web ansluten",
         }
     }
 
     pub fn nav_stopped(self) -> &'static str {
         match self {
             Self::English => copy::STOPPED,
-            Self::Italiano => "LocalWeb fermo",
-            Self::Shqip => "LocalWeb i ndaluar",
-            Self::Spanish => "LocalWeb detenido",
-            Self::French => "LocalWeb arrêté",
-            Self::Portuguese => "LocalWeb parado",
-            Self::Russian => "LocalWeb остановлен",
-            Self::Polish => "LocalWeb zatrzymany",
-            Self::Ukrainian => "LocalWeb зупинено",
-            Self::Turkish => "LocalWeb durduruldu",
-            Self::Greek => "LocalWeb σταματημένο",
-            Self::Hindi => "LocalWeb बंद है",
-            Self::Chinese => "LocalWeb 已停止",
-            Self::Swedish => "LocalWeb stoppat",
+            Self::Italiano => "Local Web fermo",
+            Self::Shqip => "Local Web i ndaluar",
+            Self::Spanish => "Local Web detenido",
+            Self::French => "Local Web arrêté",
+            Self::Portuguese => "Local Web parado",
+            Self::Russian => "Local Web остановлен",
+            Self::Polish => "Local Web zatrzymany",
+            Self::Ukrainian => "Local Web зупинено",
+            Self::Turkish => "Local Web durduruldu",
+            Self::Greek => "Local Web σταματημένο",
+            Self::Hindi => "Local Web बंद है",
+            Self::Chinese => "Local Web 已停止",
+            Self::Swedish => "Local Web stoppat",
         }
     }
 
@@ -315,20 +315,20 @@ impl Lang {
 
     pub fn stop_localweb(self) -> &'static str {
         match self {
-            Self::English => "Stop LocalWeb",
-            Self::Italiano => "Ferma LocalWeb",
-            Self::Shqip => "Ndalo LocalWeb",
-            Self::Spanish => "Detener LocalWeb",
-            Self::French => "Arrêter LocalWeb",
-            Self::Portuguese => "Parar o LocalWeb",
-            Self::Russian => "Остановить LocalWeb",
-            Self::Polish => "Zatrzymaj LocalWeb",
-            Self::Ukrainian => "Зупинити LocalWeb",
-            Self::Turkish => "LocalWeb'i durdur",
-            Self::Greek => "Διακοπή LocalWeb",
-            Self::Hindi => "LocalWeb बंद करें",
-            Self::Chinese => "停止 LocalWeb",
-            Self::Swedish => "Stoppa LocalWeb",
+            Self::English => "Stop Local Web",
+            Self::Italiano => "Ferma Local Web",
+            Self::Shqip => "Ndalo Local Web",
+            Self::Spanish => "Detener Local Web",
+            Self::French => "Arrêter Local Web",
+            Self::Portuguese => "Parar o Local Web",
+            Self::Russian => "Остановить Local Web",
+            Self::Polish => "Zatrzymaj Local Web",
+            Self::Ukrainian => "Зупинити Local Web",
+            Self::Turkish => "Local Web'i durdur",
+            Self::Greek => "Διακοπή Local Web",
+            Self::Hindi => "Local Web बंद करें",
+            Self::Chinese => "停止 Local Web",
+            Self::Swedish => "Stoppa Local Web",
         }
     }
 
@@ -390,39 +390,39 @@ impl Lang {
 
     pub fn start_localweb(self) -> &'static str {
         match self {
-            Self::English => "Start LocalWeb",
-            Self::Italiano => "Avvia LocalWeb",
-            Self::Shqip => "Nis LocalWeb",
-            Self::Spanish => "Iniciar LocalWeb",
-            Self::French => "Démarrer LocalWeb",
-            Self::Portuguese => "Iniciar o LocalWeb",
-            Self::Russian => "Запустить LocalWeb",
-            Self::Polish => "Uruchom LocalWeb",
-            Self::Ukrainian => "Запустити LocalWeb",
-            Self::Turkish => "LocalWeb'i başlat",
-            Self::Greek => "Εκκίνηση LocalWeb",
-            Self::Hindi => "LocalWeb शुरू करें",
-            Self::Chinese => "启动 LocalWeb",
-            Self::Swedish => "Starta LocalWeb",
+            Self::English => "Start Local Web",
+            Self::Italiano => "Avvia Local Web",
+            Self::Shqip => "Nis Local Web",
+            Self::Spanish => "Iniciar Local Web",
+            Self::French => "Démarrer Local Web",
+            Self::Portuguese => "Iniciar o Local Web",
+            Self::Russian => "Запустить Local Web",
+            Self::Polish => "Uruchom Local Web",
+            Self::Ukrainian => "Запустити Local Web",
+            Self::Turkish => "Local Web'i başlat",
+            Self::Greek => "Εκκίνηση Local Web",
+            Self::Hindi => "Local Web शुरू करें",
+            Self::Chinese => "启动 Local Web",
+            Self::Swedish => "Starta Local Web",
         }
     }
 
     pub fn configure_localweb(self) -> &'static str {
         match self {
-            Self::English => "Set up LocalWeb",
-            Self::Italiano => "Configura LocalWeb",
-            Self::Shqip => "Konfiguro LocalWeb",
-            Self::Spanish => "Configurar LocalWeb",
-            Self::French => "Configurer LocalWeb",
-            Self::Portuguese => "Configurar o LocalWeb",
-            Self::Russian => "Настроить LocalWeb",
-            Self::Polish => "Skonfiguruj LocalWeb",
-            Self::Ukrainian => "Налаштувати LocalWeb",
-            Self::Turkish => "LocalWeb'i ayarla",
-            Self::Greek => "Ρύθμιση LocalWeb",
-            Self::Hindi => "LocalWeb सेट अप करें",
-            Self::Chinese => "设置 LocalWeb",
-            Self::Swedish => "Ställ in LocalWeb",
+            Self::English => "Set up Local Web",
+            Self::Italiano => "Configura Local Web",
+            Self::Shqip => "Konfiguro Local Web",
+            Self::Spanish => "Configurar Local Web",
+            Self::French => "Configurer Local Web",
+            Self::Portuguese => "Configurar o Local Web",
+            Self::Russian => "Настроить Local Web",
+            Self::Polish => "Skonfiguruj Local Web",
+            Self::Ukrainian => "Налаштувати Local Web",
+            Self::Turkish => "Local Web'i ayarla",
+            Self::Greek => "Ρύθμιση Local Web",
+            Self::Hindi => "Local Web सेट अप करें",
+            Self::Chinese => "设置 Local Web",
+            Self::Swedish => "Ställ in Local Web",
         }
     }
 
@@ -454,42 +454,42 @@ impl Lang {
     pub fn ca_callout_body(self) -> &'static str {
         match self {
             Self::English => {
-                "Trust LocalWeb's certificate for HTTPS. Your system may ask for permission."
+                "Trust Local Web's certificate for HTTPS. Your system may ask for permission."
             }
             Self::Italiano => {
-                "Rendi attendibile il certificato di sviluppo LocalWeb. Il sistema può chiedere l'autorizzazione."
+                "Rendi attendibile il certificato di sviluppo Local Web. Il sistema può chiedere l'autorizzazione."
             }
             Self::Shqip => {
-                "Beso certifikatën e zhvillimit LocalWeb. Sistemi mund të kërkojë autorizim."
+                "Beso certifikatën e zhvillimit Local Web. Sistemi mund të kërkojë autorizim."
             }
             Self::Spanish => {
-                "Confía en el certificado de desarrollo de LocalWeb. Tu sistema puede pedir autorización."
+                "Confía en el certificado de desarrollo de Local Web. Tu sistema puede pedir autorización."
             }
             Self::French => {
-                "Faites confiance au certificat de développement LocalWeb. Votre système peut demander une autorisation."
+                "Faites confiance au certificat de développement Local Web. Votre système peut demander une autorisation."
             }
             Self::Portuguese => {
-                "Confie no certificado de desenvolvimento do LocalWeb. O sistema pode pedir autorização."
+                "Confie no certificado de desenvolvimento do Local Web. O sistema pode pedir autorização."
             }
             Self::Russian => {
-                "Доверьтесь сертификату разработки LocalWeb. Система может запросить авторизацию."
+                "Доверьтесь сертификату разработки Local Web. Система может запросить авторизацию."
             }
             Self::Polish => {
-                "Zaufaj certyfikatowi deweloperskiemu LocalWeb. System może poprosić o autoryzację."
+                "Zaufaj certyfikatowi deweloperskiemu Local Web. System może poprosić o autoryzację."
             }
             Self::Ukrainian => {
-                "Довіртеся сертифікату розробки LocalWeb. Система може попросити авторизацію."
+                "Довіртеся сертифікату розробки Local Web. Система може попросити авторизацію."
             }
             Self::Turkish => {
-                "LocalWeb geliştirme sertifikasına güvenin. Sistem yetkilendirme isteyebilir."
+                "Local Web geliştirme sertifikasına güvenin. Sistem yetkilendirme isteyebilir."
             }
             Self::Greek => {
-                "Εμπιστευτείτε το πιστοποιητικό ανάπτυξης του LocalWeb. Το σύστημα μπορεί να ζητήσει εξουσιοδότηση."
+                "Εμπιστευτείτε το πιστοποιητικό ανάπτυξης του Local Web. Το σύστημα μπορεί να ζητήσει εξουσιοδότηση."
             }
-            Self::Hindi => "LocalWeb विकास प्रमाणपत्र पर भरोसा करें। सिस्टम अनुमति माँग सकता है।",
-            Self::Chinese => "信任 LocalWeb 开发证书。系统可能会请求授权。",
+            Self::Hindi => "Local Web विकास प्रमाणपत्र पर भरोसा करें। सिस्टम अनुमति माँग सकता है।",
+            Self::Chinese => "信任 Local Web 开发证书。系统可能会请求授权。",
             Self::Swedish => {
-                "Lita på LocalWebs utvecklingscertifikat. Systemet kan begära behörighet."
+                "Lita på Local Webs utvecklingscertifikat. Systemet kan begära behörighet."
             }
         }
     }
@@ -583,7 +583,7 @@ impl Lang {
 
     pub fn env_on(self) -> &'static str {
         match self {
-            Self::English => "LocalWeb running",
+            Self::English => "Local Web running",
             Self::Italiano => "Ambiente operativo",
             Self::Shqip => "Mjedisi gati",
             Self::Spanish => "Entorno listo",
@@ -623,63 +623,63 @@ impl Lang {
         match self {
             Self::English => "Start a project to open its local site.",
             Self::Italiano => {
-                "LocalWeb è connesso; le porte HTTP dirette sono pronte. HTTPS è disponibile quando il gateway occupa la porta 443."
+                "Local Web è connesso; le porte HTTP dirette sono pronte. HTTPS è disponibile quando il gateway occupa la porta 443."
             }
             Self::Shqip => {
-                "LocalWeb është i lidhur; portat e drejtpërdrejta HTTP janë gati. HTTPS është i disponueshëm kur gateway zë portën 443."
+                "Local Web është i lidhur; portat e drejtpërdrejta HTTP janë gati. HTTPS është i disponueshëm kur gateway zë portën 443."
             }
             Self::Spanish => {
-                "LocalWeb está conectado; los puertos HTTP directos están listos. HTTPS está disponible cuando el gateway ocupa el puerto 443."
+                "Local Web está conectado; los puertos HTTP directos están listos. HTTPS está disponible cuando el gateway ocupa el puerto 443."
             }
             Self::French => {
-                "LocalWeb est connecté ; les ports HTTP directs sont prêts. HTTPS est disponible lorsque le gateway occupe le port 443."
+                "Local Web est connecté ; les ports HTTP directs sont prêts. HTTPS est disponible lorsque le gateway occupe le port 443."
             }
             Self::Portuguese => {
-                "O LocalWeb está ligado; as portas HTTP diretas estão prontas. HTTPS está disponível quando o gateway ocupa a porta 443."
+                "O Local Web está ligado; as portas HTTP diretas estão prontas. HTTPS está disponível quando o gateway ocupa a porta 443."
             }
             Self::Russian => {
-                "LocalWeb подключён; прямые порты HTTP готовы. HTTPS доступен, когда gateway занимает порт 443."
+                "Local Web подключён; прямые порты HTTP готовы. HTTPS доступен, когда gateway занимает порт 443."
             }
             Self::Polish => {
-                "LocalWeb jest połączony; bezpośrednie porty HTTP są gotowe. HTTPS działa, gdy gateway zajmuje port 443."
+                "Local Web jest połączony; bezpośrednie porty HTTP są gotowe. HTTPS działa, gdy gateway zajmuje port 443."
             }
             Self::Ukrainian => {
-                "LocalWeb під'єднано; прямі порти HTTP готові. HTTPS доступний, коли gateway займає порт 443."
+                "Local Web під'єднано; прямі порти HTTP готові. HTTPS доступний, коли gateway займає порт 443."
             }
             Self::Turkish => {
-                "LocalWeb bağlı; doğrudan HTTP portları hazır. Gateway 443 portunu kullandığında HTTPS kullanılabilir."
+                "Local Web bağlı; doğrudan HTTP portları hazır. Gateway 443 portunu kullandığında HTTPS kullanılabilir."
             }
             Self::Greek => {
-                "Το LocalWeb είναι συνδεδεμένο· οι απευθείας θύρες HTTP είναι έτοιμες. Το HTTPS είναι διαθέσιμο όταν το gateway καταλαμβάνει τη θύρα 443."
+                "Το Local Web είναι συνδεδεμένο· οι απευθείας θύρες HTTP είναι έτοιμες. Το HTTPS είναι διαθέσιμο όταν το gateway καταλαμβάνει τη θύρα 443."
             }
             Self::Hindi => {
-                "LocalWeb जुड़ा है; सीधे HTTP पोर्ट तैयार हैं। जब gateway पोर्ट 443 पर होता है तब HTTPS उपलब्ध होता है।"
+                "Local Web जुड़ा है; सीधे HTTP पोर्ट तैयार हैं। जब gateway पोर्ट 443 पर होता है तब HTTPS उपलब्ध होता है।"
             }
             Self::Chinese => {
-                "LocalWeb 已连接；直接 HTTP 端口已就绪。当 gateway 占用 443 端口时可用 HTTPS。"
+                "Local Web 已连接；直接 HTTP 端口已就绪。当 gateway 占用 443 端口时可用 HTTPS。"
             }
             Self::Swedish => {
-                "LocalWeb är anslutet; direkta HTTP-portar är redo. HTTPS är tillgängligt när gatewayen använder port 443."
+                "Local Web är anslutet; direkta HTTP-portar är redo. HTTPS är tillgängligt när gatewayen använder port 443."
             }
         }
     }
 
     pub fn env_off_body(self) -> &'static str {
         match self {
-            Self::English => "Start LocalWeb to run your projects.",
-            Self::Italiano => "Avvia LocalWeb per rendere disponibili i progetti.",
-            Self::Shqip => "Nis LocalWeb për t'i bërë projektet të disponueshme.",
-            Self::Spanish => "Inicia LocalWeb para que los proyectos estén disponibles.",
-            Self::French => "Démarrez LocalWeb pour rendre les projets disponibles.",
-            Self::Portuguese => "Inicie o LocalWeb para disponibilizar os projetos.",
-            Self::Russian => "Запустите LocalWeb, чтобы проекты стали доступны.",
-            Self::Polish => "Uruchom LocalWeb, aby projekty były dostępne.",
-            Self::Ukrainian => "Запустіть LocalWeb, щоб проєкти стали доступними.",
-            Self::Turkish => "Projelerin kullanılabilir olması için LocalWeb'i başlatın.",
-            Self::Greek => "Εκκινήστε το LocalWeb για να γίνουν διαθέσιμα τα έργα.",
-            Self::Hindi => "प्रोजेक्ट उपलब्ध कराने के लिए LocalWeb शुरू करें।",
-            Self::Chinese => "启动 LocalWeb 即可提供项目访问。",
-            Self::Swedish => "Starta LocalWeb för att göra projekten tillgängliga.",
+            Self::English => "Start Local Web to run your projects.",
+            Self::Italiano => "Avvia Local Web per rendere disponibili i progetti.",
+            Self::Shqip => "Nis Local Web për t'i bërë projektet të disponueshme.",
+            Self::Spanish => "Inicia Local Web para que los proyectos estén disponibles.",
+            Self::French => "Démarrez Local Web pour rendre les projets disponibles.",
+            Self::Portuguese => "Inicie o Local Web para disponibilizar os projetos.",
+            Self::Russian => "Запустите Local Web, чтобы проекты стали доступны.",
+            Self::Polish => "Uruchom Local Web, aby projekty były dostępne.",
+            Self::Ukrainian => "Запустіть Local Web, щоб проєкти стали доступними.",
+            Self::Turkish => "Projelerin kullanılabilir olması için Local Web'i başlatın.",
+            Self::Greek => "Εκκινήστε το Local Web για να γίνουν διαθέσιμα τα έργα.",
+            Self::Hindi => "प्रोजेक्ट उपलब्ध कराने के लिए Local Web शुरू करें।",
+            Self::Chinese => "启动 Local Web 即可提供项目访问。",
+            Self::Swedish => "Starta Local Web för att göra projekten tillgängliga.",
         }
     }
 
@@ -711,79 +711,79 @@ impl Lang {
     pub fn stopped_title(self) -> &'static str {
         match self {
             Self::English => copy::LOCALWEB_STOPPED,
-            Self::Italiano => "LocalWeb è fermo",
-            Self::Shqip => "LocalWeb është i ndaluar",
-            Self::Spanish => "LocalWeb está detenido",
-            Self::French => "LocalWeb est arrêté",
-            Self::Portuguese => "O LocalWeb está parado",
-            Self::Russian => "LocalWeb остановлен",
-            Self::Polish => "LocalWeb jest zatrzymany",
-            Self::Ukrainian => "LocalWeb зупинено",
-            Self::Turkish => "LocalWeb durduruldu",
-            Self::Greek => "Το LocalWeb είναι σταματημένο",
-            Self::Hindi => "LocalWeb बंद है",
-            Self::Chinese => "LocalWeb 已停止",
-            Self::Swedish => "LocalWeb är stoppat",
+            Self::Italiano => "Local Web è fermo",
+            Self::Shqip => "Local Web është i ndaluar",
+            Self::Spanish => "Local Web está detenido",
+            Self::French => "Local Web est arrêté",
+            Self::Portuguese => "O Local Web está parado",
+            Self::Russian => "Local Web остановлен",
+            Self::Polish => "Local Web jest zatrzymany",
+            Self::Ukrainian => "Local Web зупинено",
+            Self::Turkish => "Local Web durduruldu",
+            Self::Greek => "Το Local Web είναι σταματημένο",
+            Self::Hindi => "Local Web बंद है",
+            Self::Chinese => "Local Web 已停止",
+            Self::Swedish => "Local Web är stoppat",
         }
     }
 
     pub fn stopped_body(self) -> &'static str {
         match self {
-            Self::English => "Start LocalWeb to manage projects, or refresh to check again.",
+            Self::English => "Start Local Web to manage projects, or refresh to check again.",
             Self::Italiano => {
-                "Connettiti a LocalWeb per gestire i progetti. Avvialo o aggiorna lo stato."
+                "Connettiti a Local Web per gestire i progetti. Avvialo o aggiorna lo stato."
             }
             Self::Shqip => {
-                "Lidhu me LocalWeb për të menaxhuar projektet. Nise ose rifresko statusin."
+                "Lidhu me Local Web për të menaxhuar projektet. Nise ose rifresko statusin."
             }
             Self::Spanish => {
-                "Conéctate a LocalWeb para gestionar los proyectos. Inícialo o actualiza el estado."
+                "Conéctate a Local Web para gestionar los proyectos. Inícialo o actualiza el estado."
             }
             Self::French => {
-                "Connectez-vous à LocalWeb pour gérer les projets. Démarrez-le ou actualisez l'état."
+                "Connectez-vous à Local Web pour gérer les projets. Démarrez-le ou actualisez l'état."
             }
             Self::Portuguese => {
-                "Ligue-se ao LocalWeb para gerir os projetos. Inicie-o ou atualize o estado."
+                "Ligue-se ao Local Web para gerir os projetos. Inicie-o ou atualize o estado."
             }
             Self::Russian => {
-                "Подключитесь к LocalWeb для управления проектами. Запустите его или обновите состояние."
+                "Подключитесь к Local Web для управления проектами. Запустите его или обновите состояние."
             }
             Self::Polish => {
-                "Połącz się z LocalWeb, aby zarządzać projektami. Uruchom go lub odśwież stan."
+                "Połącz się z Local Web, aby zarządzać projektami. Uruchom go lub odśwież stan."
             }
             Self::Ukrainian => {
-                "Під'єднайтеся до LocalWeb, щоб керувати проєктами. Запустіть його або оновіть стан."
+                "Під'єднайтеся до Local Web, щоб керувати проєктами. Запустіть його або оновіть стан."
             }
             Self::Turkish => {
-                "Projeleri yönetmek için LocalWeb'e bağlanın. Başlatın veya durumu yenileyin."
+                "Projeleri yönetmek için Local Web'e bağlanın. Başlatın veya durumu yenileyin."
             }
             Self::Greek => {
-                "Συνδεθείτε στο LocalWeb για να διαχειριστείτε τα έργα. Εκκινήστε το ή ανανεώστε την κατάσταση."
+                "Συνδεθείτε στο Local Web για να διαχειριστείτε τα έργα. Εκκινήστε το ή ανανεώστε την κατάσταση."
             }
-            Self::Hindi => "प्रोजेक्ट प्रबंधित करने के लिए LocalWeb से जुड़ें। इसे शुरू करें या स्थिति रीफ़्रेश करें।",
-            Self::Chinese => "连接 LocalWeb 以管理项目。启动它或刷新状态。",
+            Self::Hindi => "प्रोजेक्ट प्रबंधित करने के लिए Local Web से जुड़ें। इसे शुरू करें या स्थिति रीफ़्रेश करें।",
+            Self::Chinese => "连接 Local Web 以管理项目。启动它或刷新状态。",
             Self::Swedish => {
-                "Anslut till LocalWeb för att hantera projekt. Starta det eller uppdatera statusen."
+                "Anslut till Local Web för att hantera projekt. Starta det eller uppdatera statusen."
             }
         }
     }
 
     pub fn stopped_add_body(self) -> &'static str {
         match self {
-            Self::English => "Adding a project starts LocalWeb.",
-            Self::Italiano => "LocalWeb si avvia automaticamente quando crei il progetto.",
-            Self::Shqip => "LocalWeb niset automatikisht kur krijon projektin.",
-            Self::Spanish => "LocalWeb se inicia automáticamente al crear el proyecto.",
-            Self::French => "LocalWeb démarre automatiquement lorsque vous créez le projet.",
-            Self::Portuguese => "O LocalWeb inicia automaticamente quando cria o projeto.",
-            Self::Russian => "LocalWeb запускается автоматически при создании проекта.",
-            Self::Polish => "LocalWeb uruchamia się automatycznie po utworzeniu projektu.",
-            Self::Ukrainian => "LocalWeb запускається автоматично під час створення проєкту.",
-            Self::Turkish => "LocalWeb, projeyi oluşturduğunuzda otomatik olarak başlar.",
-            Self::Greek => "Το LocalWeb ξεκινά αυτόματα όταν δημιουργείτε το έργο.",
-            Self::Hindi => "प्रोजेक्ट बनाते ही LocalWeb अपने आप शुरू हो जाता है।",
-            Self::Chinese => "创建项目时 LocalWeb 会自动启动。",
-            Self::Swedish => "LocalWeb startar automatiskt när du skapar projektet.",
+            Self::English => "Adding a project starts Local Web.",
+            Self::Italiano => "Local Web si avvia automaticamente quando crei il progetto.",
+            Self::Shqip => "Local Web niset automatikisht kur krijon projektin.",
+            Self::Spanish => "Local Web se inicia automáticamente al crear el proyecto.",
+            Self::French => "Local Web démarre automatiquement lorsque vous créez le projet.",
+            Self::Portuguese => "O Local Web inicia automaticamente quando cria o projeto.",
+            Self::Russian => "Local Web запускается автоматически при создании проекта.",
+            Self::Polish => "Local Web uruchamia się automatycznie po utworzeniu projektu.",
+            Self::Ukrainian => "Local Web запускається автоматично під час створення проєкту.",
+            Self::Turkish => "Local Web, projeyi oluşturduğunuzda otomatik olarak başlar.",
+            Self::Greek => "Το Local Web ξεκινά αυτόματα όταν δημιουργείτε το έργο.",
+            Self::Hindi => "प्रोजेक्ट बनाते ही Local Web अपने आप शुरू हो जाता है।",
+            Self::Chinese => "创建项目时 Local Web 会自动启动。",
+            Self::Swedish => "Local Web startar automatiskt när du skapar projektet.",
         }
     }
 
@@ -936,20 +936,20 @@ impl Lang {
 
     pub fn empty_offline(self) -> &'static str {
         match self {
-            Self::English => "Add a project to start LocalWeb.",
-            Self::Italiano => "Aggiungi il primo progetto: LocalWeb si avvia automaticamente.",
-            Self::Shqip => "Shto projektin e parë; LocalWeb niset automatikisht.",
-            Self::Spanish => "Añade el primer proyecto; LocalWeb se inicia automáticamente.",
-            Self::French => "Ajoutez le premier projet ; LocalWeb démarre automatiquement.",
-            Self::Portuguese => "Adicione o primeiro projeto; o LocalWeb inicia automaticamente.",
-            Self::Russian => "Добавьте первый проект — LocalWeb запустится автоматически.",
-            Self::Polish => "Dodaj pierwszy projekt — LocalWeb uruchomi się automatycznie.",
-            Self::Ukrainian => "Додайте перший проєкт — LocalWeb запуститься автоматично.",
-            Self::Turkish => "İlk projeyi ekleyin; LocalWeb otomatik olarak başlar.",
-            Self::Greek => "Προσθέστε το πρώτο έργο· το LocalWeb ξεκινά αυτόματα.",
-            Self::Hindi => "पहला प्रोजेक्ट जोड़ें; LocalWeb अपने आप शुरू हो जाता है।",
-            Self::Chinese => "添加第一个项目，LocalWeb 会自动启动。",
-            Self::Swedish => "Lägg till det första projektet; LocalWeb startar automatiskt.",
+            Self::English => "Add a project to start Local Web.",
+            Self::Italiano => "Aggiungi il primo progetto: Local Web si avvia automaticamente.",
+            Self::Shqip => "Shto projektin e parë; Local Web niset automatikisht.",
+            Self::Spanish => "Añade el primer proyecto; Local Web se inicia automáticamente.",
+            Self::French => "Ajoutez le premier projet ; Local Web démarre automatiquement.",
+            Self::Portuguese => "Adicione o primeiro projeto; o Local Web inicia automaticamente.",
+            Self::Russian => "Добавьте первый проект — Local Web запустится автоматически.",
+            Self::Polish => "Dodaj pierwszy projekt — Local Web uruchomi się automatycznie.",
+            Self::Ukrainian => "Додайте перший проєкт — Local Web запуститься автоматично.",
+            Self::Turkish => "İlk projeyi ekleyin; Local Web otomatik olarak başlar.",
+            Self::Greek => "Προσθέστε το πρώτο έργο· το Local Web ξεκινά αυτόματα.",
+            Self::Hindi => "पहला प्रोजेक्ट जोड़ें; Local Web अपने आप शुरू हो जाता है।",
+            Self::Chinese => "添加第一个项目，Local Web 会自动启动。",
+            Self::Swedish => "Lägg till det första projektet; Local Web startar automatiskt.",
         }
     }
 
@@ -1012,7 +1012,7 @@ impl Lang {
 
     pub fn badge_active(self) -> &'static str {
         match self {
-            Self::English => copy::RUNNING,
+            Self::English => copy::ACTIVE,
             Self::Italiano => "Attivo",
             Self::Shqip | Self::Swedish => "Aktiv",
             Self::Spanish => "Activo",
@@ -1448,20 +1448,20 @@ impl Lang {
         match self {
             Self::English => "Your source files stay in this folder.",
             Self::Italiano => {
-                "La cartella resta di tua proprietà e non verrà mai eliminata da LocalWeb."
+                "La cartella resta di tua proprietà e non verrà mai eliminata da Local Web."
             }
-            Self::Shqip => "Dosja mbetet e jotja; LocalWeb nuk e fshin kurrë.",
-            Self::Spanish => "La carpeta sigue siendo tuya; LocalWeb nunca la elimina.",
-            Self::French => "Le dossier reste le vôtre ; LocalWeb ne le supprime jamais.",
-            Self::Portuguese => "A pasta continua a ser sua; o LocalWeb nunca a elimina.",
-            Self::Russian => "Папка остаётся вашей; LocalWeb никогда её не удаляет.",
-            Self::Polish => "Folder pozostaje twój; LocalWeb nigdy go nie usuwa.",
-            Self::Ukrainian => "Тека залишається вашою; LocalWeb ніколи її не видаляє.",
-            Self::Turkish => "Klasör sizin kalır; LocalWeb onu asla silmez.",
-            Self::Greek => "Ο φάκελος παραμένει δικός σας· το LocalWeb δεν τον διαγράφει ποτέ.",
-            Self::Hindi => "फ़ोल्डर आपका ही रहता है; LocalWeb उसे कभी नहीं हटाता।",
-            Self::Chinese => "文件夹始终归你所有；LocalWeb 绝不会删除它。",
-            Self::Swedish => "Mappen förblir din; LocalWeb raderar den aldrig.",
+            Self::Shqip => "Dosja mbetet e jotja; Local Web nuk e fshin kurrë.",
+            Self::Spanish => "La carpeta sigue siendo tuya; Local Web nunca la elimina.",
+            Self::French => "Le dossier reste le vôtre ; Local Web ne le supprime jamais.",
+            Self::Portuguese => "A pasta continua a ser sua; o Local Web nunca a elimina.",
+            Self::Russian => "Папка остаётся вашей; Local Web никогда её не удаляет.",
+            Self::Polish => "Folder pozostaje twój; Local Web nigdy go nie usuwa.",
+            Self::Ukrainian => "Тека залишається вашою; Local Web ніколи її не видаляє.",
+            Self::Turkish => "Klasör sizin kalır; Local Web onu asla silmez.",
+            Self::Greek => "Ο φάκελος παραμένει δικός σας· το Local Web δεν τον διαγράφει ποτέ.",
+            Self::Hindi => "फ़ोल्डर आपका ही रहता है; Local Web उसे कभी नहीं हटाता।",
+            Self::Chinese => "文件夹始终归你所有；Local Web 绝不会删除它。",
+            Self::Swedish => "Mappen förblir din; Local Web raderar den aldrig.",
         }
     }
 
@@ -1659,20 +1659,20 @@ impl Lang {
 
     pub fn autostart_check(self) -> &'static str {
         match self {
-            Self::English => "Start when LocalWeb starts",
-            Self::Italiano => "Avvia al prossimo avvio di LocalWeb",
-            Self::Shqip => "Nise në nisjen tjetër të LocalWeb",
-            Self::Spanish => "Iniciar en el próximo arranque de LocalWeb",
-            Self::French => "Démarrer au prochain lancement de LocalWeb",
-            Self::Portuguese => "Iniciar no próximo arranque do LocalWeb",
-            Self::Russian => "Запускать при следующем старте LocalWeb",
-            Self::Polish => "Uruchom przy następnym starcie LocalWeb",
-            Self::Ukrainian => "Запускати при наступному старті LocalWeb",
-            Self::Turkish => "Sonraki LocalWeb başlatmasında başlat",
-            Self::Greek => "Εκκίνηση στην επόμενη εκκίνηση του LocalWeb",
-            Self::Hindi => "अगली LocalWeb शुरुआत पर चालू करें",
-            Self::Chinese => "下次启动 LocalWeb 时自动运行",
-            Self::Swedish => "Starta vid nästa LocalWeb-start",
+            Self::English => "Start when Local Web starts",
+            Self::Italiano => "Avvia al prossimo avvio di Local Web",
+            Self::Shqip => "Nise në nisjen tjetër të Local Web",
+            Self::Spanish => "Iniciar en el próximo arranque de Local Web",
+            Self::French => "Démarrer au prochain lancement de Local Web",
+            Self::Portuguese => "Iniciar no próximo arranque do Local Web",
+            Self::Russian => "Запускать при следующем старте Local Web",
+            Self::Polish => "Uruchom przy następnym starcie Local Web",
+            Self::Ukrainian => "Запускати при наступному старті Local Web",
+            Self::Turkish => "Sonraki Local Web başlatmasında başlat",
+            Self::Greek => "Εκκίνηση στην επόμενη εκκίνηση του Local Web",
+            Self::Hindi => "अगली Local Web शुरुआत पर चालू करें",
+            Self::Chinese => "下次启动 Local Web 时自动运行",
+            Self::Swedish => "Starta vid nästa Local Web-start",
         }
     }
 
@@ -2299,67 +2299,67 @@ impl Lang {
             Self::English => copy::remove_project_prompt(name),
             Self::Italiano => {
                 format!(
-                    "Eliminare {name} da LocalWeb? Se è attivo, viene prima fermato. La cartella sorgente e i dati del database restano. Il dominio locale e la configurazione del progetto vengono rimossi."
+                    "Eliminare {name} da Local Web? Se è attivo, viene prima fermato. La cartella sorgente e i dati del database restano. Il dominio locale e la configurazione del progetto vengono rimossi."
                 )
             }
             Self::Shqip => {
                 format!(
-                    "Të fshihet {name} nga LocalWeb? Nëse është aktiv, ndalohet fillimisht. Dosja burimore dhe të dhënat e bazës ruhen. Domain-i lokal dhe konfigurimi i projektit hiqen."
+                    "Të fshihet {name} nga Local Web? Nëse është aktiv, ndalohet fillimisht. Dosja burimore dhe të dhënat e bazës ruhen. Domain-i lokal dhe konfigurimi i projektit hiqen."
                 )
             }
             Self::Spanish => {
                 format!(
-                    "¿Eliminar {name} de LocalWeb? Si está activo, se detiene primero. La carpeta de origen y los datos de la base de datos se conservan. El dominio local y la configuración del proyecto se eliminan."
+                    "¿Eliminar {name} de Local Web? Si está activo, se detiene primero. La carpeta de origen y los datos de la base de datos se conservan. El dominio local y la configuración del proyecto se eliminan."
                 )
             }
             Self::French => {
                 format!(
-                    "Supprimer {name} de LocalWeb ? S'il est actif, il est d'abord arrêté. Le dossier source et les données de la base sont conservés. Le domaine local et la configuration du projet sont supprimés."
+                    "Supprimer {name} de Local Web ? S'il est actif, il est d'abord arrêté. Le dossier source et les données de la base sont conservés. Le domaine local et la configuration du projet sont supprimés."
                 )
             }
             Self::Portuguese => {
                 format!(
-                    "Excluir {name} do LocalWeb? Se estiver ativo, ele é parado primeiro. A pasta de origem e os dados da base de dados são mantidos. O domínio local e a configuração do projeto são removidos."
+                    "Excluir {name} do Local Web? Se estiver ativo, ele é parado primeiro. A pasta de origem e os dados da base de dados são mantidos. O domínio local e a configuração do projeto são removidos."
                 )
             }
             Self::Russian => {
                 format!(
-                    "Удалить {name} из LocalWeb? Если проект запущен, он сначала будет остановлен. Папка с исходниками и данные базы сохранятся. Локальный домен и конфигурация проекта будут удалены."
+                    "Удалить {name} из Local Web? Если проект запущен, он сначала будет остановлен. Папка с исходниками и данные базы сохранятся. Локальный домен и конфигурация проекта будут удалены."
                 )
             }
             Self::Polish => {
                 format!(
-                    "Usunąć {name} z LocalWeb? Jeśli projekt jest uruchomiony, zostanie najpierw zatrzymany. Folder źródłowy i dane bazy danych zostaną zachowane. Domena lokalna i konfiguracja projektu zostaną usunięte."
+                    "Usunąć {name} z Local Web? Jeśli projekt jest uruchomiony, zostanie najpierw zatrzymany. Folder źródłowy i dane bazy danych zostaną zachowane. Domena lokalna i konfiguracja projektu zostaną usunięte."
                 )
             }
             Self::Ukrainian => {
                 format!(
-                    "Видалити {name} з LocalWeb? Якщо проєкт запущено, його буде спочатку зупинено. Тека з вихідним кодом і дані бази залишаться. Локальний домен і конфігурацію проєкту буде видалено."
+                    "Видалити {name} з Local Web? Якщо проєкт запущено, його буде спочатку зупинено. Тека з вихідним кодом і дані бази залишаться. Локальний домен і конфігурацію проєкту буде видалено."
                 )
             }
             Self::Turkish => {
                 format!(
-                    "{name} projesi LocalWeb'den silinsin mi? Proje çalışıyorsa önce durdurulur. Kaynak klasör ve veritabanı verileri korunur. Yerel alan adı ve proje yapılandırması silinir."
+                    "{name} projesi Local Web'den silinsin mi? Proje çalışıyorsa önce durdurulur. Kaynak klasör ve veritabanı verileri korunur. Yerel alan adı ve proje yapılandırması silinir."
                 )
             }
             Self::Greek => {
                 format!(
-                    "Να διαγραφεί το {name} από το LocalWeb; Αν είναι ενεργό, σταματά πρώτα. Ο φάκελος πηγαίου κώδικα και τα δεδομένα της βάσης διατηρούνται. Ο τοπικός τομέας και η ρύθμιση του έργου διαγράφονται."
+                    "Να διαγραφεί το {name} από το Local Web; Αν είναι ενεργό, σταματά πρώτα. Ο φάκελος πηγαίου κώδικα και τα δεδομένα της βάσης διατηρούνται. Ο τοπικός τομέας και η ρύθμιση του έργου διαγράφονται."
                 )
             }
             Self::Hindi => {
                 format!(
-                    "{name} को LocalWeb से हटाएँ? यदि यह चल रहा है, तो पहले बंद किया जाएगा। स्रोत फ़ोल्डर और डेटाबेस डेटा सुरक्षित रहते हैं। स्थानीय डोमेन और प्रोजेक्ट कॉन्फ़िगरेशन हट जाते हैं।"
+                    "{name} को Local Web से हटाएँ? यदि यह चल रहा है, तो पहले बंद किया जाएगा। स्रोत फ़ोल्डर और डेटाबेस डेटा सुरक्षित रहते हैं। स्थानीय डोमेन और प्रोजेक्ट कॉन्फ़िगरेशन हट जाते हैं।"
                 )
             }
             Self::Chinese => {
                 format!(
-                    "从 LocalWeb 中删除 {name}？如果项目正在运行，会先停止。源文件夹和数据库数据会保留，本地域名和项目配置将被删除。"
+                    "从 Local Web 中删除 {name}？如果项目正在运行，会先停止。源文件夹和数据库数据会保留，本地域名和项目配置将被删除。"
                 )
             }
             Self::Swedish => {
                 format!(
-                    "Ta bort {name} från LocalWeb? Om projektet är aktivt stoppas det först. Källkodsmappen och databasens data behålls. Den lokala domänen och projektkonfigurationen tas bort."
+                    "Ta bort {name} från Local Web? Om projektet är aktivt stoppas det först. Källkodsmappen och databasens data behålls. Den lokala domänen och projektkonfigurationen tas bort."
                 )
             }
         }
@@ -2411,50 +2411,52 @@ impl Lang {
 
     pub fn notice_startup_timeout(self) -> &'static str {
         match self {
-            Self::English => "LocalWeb did not become ready. Check its log and try Start again.",
-            Self::Italiano => "LocalWeb non è pronto. Controlla il log e riprova ad avviarlo.",
-            Self::Shqip => "LocalWeb nuk është gati. Kontrollo regjistrin dhe provo sërish Nis.",
+            Self::English => "Local Web did not become ready. Check its log and try Start again.",
+            Self::Italiano => "Local Web non è pronto. Controlla il log e riprova ad avviarlo.",
+            Self::Shqip => "Local Web nuk është gati. Kontrollo regjistrin dhe provo sërish Nis.",
             Self::Spanish => {
-                "LocalWeb no está listo. Revisa el registro e intenta iniciarlo de nuevo."
+                "Local Web no está listo. Revisa el registro e intenta iniciarlo de nuevo."
             }
             Self::Portuguese => {
-                "O LocalWeb não está pronto. Verifica o registo e tenta iniciar novamente."
+                "O Local Web não está pronto. Verifica o registo e tenta iniciar novamente."
             }
             Self::French => {
-                "LocalWeb n’est pas prêt. Consultez le journal et réessayez de le démarrer."
+                "Local Web n’est pas prêt. Consultez le journal et réessayez de le démarrer."
             }
-            Self::Russian => "LocalWeb не готов. Проверьте журнал и попробуйте запустить снова.",
+            Self::Russian => "Local Web не готов. Проверьте журнал и попробуйте запустить снова.",
             Self::Polish => {
-                "LocalWeb nie jest gotowy. Sprawdź dziennik i spróbuj uruchomić ponownie."
+                "Local Web nie jest gotowy. Sprawdź dziennik i spróbuj uruchomić ponownie."
             }
-            Self::Ukrainian => "LocalWeb не готовий. Перевірте журнал і спробуйте запустити знову.",
+            Self::Ukrainian => {
+                "Local Web не готовий. Перевірте журнал і спробуйте запустити знову."
+            }
             Self::Turkish => {
-                "LocalWeb hazır değil. Günlüğü kontrol edip yeniden başlatmayı deneyin."
+                "Local Web hazır değil. Günlüğü kontrol edip yeniden başlatmayı deneyin."
             }
             Self::Greek => {
-                "Το LocalWeb δεν είναι έτοιμο. Ελέγξτε το αρχείο καταγραφής και δοκιμάστε ξανά."
+                "Το Local Web δεν είναι έτοιμο. Ελέγξτε το αρχείο καταγραφής και δοκιμάστε ξανά."
             }
-            Self::Hindi => "LocalWeb तैयार नहीं है। लॉग देखें और फिर से शुरू करें।",
-            Self::Chinese => "LocalWeb 尚未就绪。请检查日志并尝试重新启动。",
-            Self::Swedish => "LocalWeb är inte redo. Kontrollera loggen och försök starta igen.",
+            Self::Hindi => "Local Web तैयार नहीं है। लॉग देखें और फिर से शुरू करें।",
+            Self::Chinese => "Local Web 尚未就绪。请检查日志并尝试重新启动。",
+            Self::Swedish => "Local Web är inte redo. Kontrollera loggen och försök starta igen.",
         }
     }
 
     pub fn notice_started(self) -> &'static str {
         match self {
             Self::English => copy::LOCALWEB_STARTED,
-            Self::Italiano => "LocalWeb è stato avviato",
-            Self::Shqip => "LocalWeb u nis",
-            Self::Spanish | Self::Portuguese => "LocalWeb iniciado",
-            Self::French => "LocalWeb démarré",
-            Self::Russian => "LocalWeb запущен",
-            Self::Polish => "LocalWeb uruchomiony",
-            Self::Ukrainian => "LocalWeb запущено",
-            Self::Turkish => "LocalWeb başlatıldı",
-            Self::Greek => "Το LocalWeb ξεκίνησε",
-            Self::Hindi => "LocalWeb शुरू हो गया",
-            Self::Chinese => "LocalWeb 已启动",
-            Self::Swedish => "LocalWeb startat",
+            Self::Italiano => "Local Web è stato avviato",
+            Self::Shqip => "Local Web u nis",
+            Self::Spanish | Self::Portuguese => "Local Web iniciado",
+            Self::French => "Local Web démarré",
+            Self::Russian => "Local Web запущен",
+            Self::Polish => "Local Web uruchomiony",
+            Self::Ukrainian => "Local Web запущено",
+            Self::Turkish => "Local Web başlatıldı",
+            Self::Greek => "Το Local Web ξεκίνησε",
+            Self::Hindi => "Local Web शुरू हो गया",
+            Self::Chinese => "Local Web 已启动",
+            Self::Swedish => "Local Web startat",
         }
     }
 
@@ -2538,19 +2540,19 @@ impl Lang {
     pub fn notice_unexpected(self, detail: &str) -> String {
         match self {
             Self::English => format!("{}: {detail}", copy::UNEXPECTED_RESPONSE),
-            Self::Italiano => format!("Risposta inattesa da LocalWeb: {detail}"),
-            Self::Shqip => format!("Përgjigje e papritur nga LocalWeb: {detail}"),
-            Self::Spanish => format!("Respuesta inesperada de LocalWeb: {detail}"),
-            Self::French => format!("Réponse inattendue de LocalWeb : {detail}"),
-            Self::Portuguese => format!("Resposta inesperada do LocalWeb: {detail}"),
-            Self::Russian => format!("Неожиданный ответ LocalWeb: {detail}"),
-            Self::Polish => format!("Nieoczekiwana odpowiedź LocalWeb: {detail}"),
-            Self::Ukrainian => format!("Неочікувана відповідь LocalWeb: {detail}"),
-            Self::Turkish => format!("LocalWeb'den beklenmeyen yanıt: {detail}"),
-            Self::Greek => format!("Απροσδόκητη απάντηση από το LocalWeb: {detail}"),
-            Self::Hindi => format!("LocalWeb से अप्रत्याशित प्रतिक्रिया: {detail}"),
-            Self::Chinese => format!("LocalWeb 返回了意外响应：{detail}"),
-            Self::Swedish => format!("Oväntat svar från LocalWeb: {detail}"),
+            Self::Italiano => format!("Risposta inattesa da Local Web: {detail}"),
+            Self::Shqip => format!("Përgjigje e papritur nga Local Web: {detail}"),
+            Self::Spanish => format!("Respuesta inesperada de Local Web: {detail}"),
+            Self::French => format!("Réponse inattendue de Local Web : {detail}"),
+            Self::Portuguese => format!("Resposta inesperada do Local Web: {detail}"),
+            Self::Russian => format!("Неожиданный ответ Local Web: {detail}"),
+            Self::Polish => format!("Nieoczekiwana odpowiedź Local Web: {detail}"),
+            Self::Ukrainian => format!("Неочікувана відповідь Local Web: {detail}"),
+            Self::Turkish => format!("Local Web'den beklenmeyen yanıt: {detail}"),
+            Self::Greek => format!("Απροσδόκητη απάντηση από το Local Web: {detail}"),
+            Self::Hindi => format!("Local Web से अप्रत्याशित प्रतिक्रिया: {detail}"),
+            Self::Chinese => format!("Local Web 返回了意外响应：{detail}"),
+            Self::Swedish => format!("Oväntat svar från Local Web: {detail}"),
         }
     }
 
@@ -2685,20 +2687,20 @@ impl Lang {
     }
     pub fn daemon_unavailable(self) -> &'static str {
         match self {
-            Self::English => "LocalWeb unavailable",
-            Self::Italiano => "LocalWeb non disponibile",
-            Self::Shqip => "LocalWeb i padisponueshëm",
-            Self::Spanish => "LocalWeb no disponible",
-            Self::French => "LocalWeb indisponible",
-            Self::Portuguese => "LocalWeb indisponível",
-            Self::Russian => "LocalWeb недоступен",
-            Self::Polish => "LocalWeb niedostępny",
-            Self::Ukrainian => "LocalWeb недоступний",
-            Self::Turkish => "LocalWeb kullanılamıyor",
-            Self::Greek => "Το LocalWeb δεν είναι διαθέσιμο",
-            Self::Hindi => "LocalWeb उपलब्ध नहीं",
-            Self::Chinese => "LocalWeb 不可用",
-            Self::Swedish => "LocalWeb inte tillgängligt",
+            Self::English => "Local Web unavailable",
+            Self::Italiano => "Local Web non disponibile",
+            Self::Shqip => "Local Web i padisponueshëm",
+            Self::Spanish => "Local Web no disponible",
+            Self::French => "Local Web indisponible",
+            Self::Portuguese => "Local Web indisponível",
+            Self::Russian => "Local Web недоступен",
+            Self::Polish => "Local Web niedostępny",
+            Self::Ukrainian => "Local Web недоступний",
+            Self::Turkish => "Local Web kullanılamıyor",
+            Self::Greek => "Το Local Web δεν είναι διαθέσιμο",
+            Self::Hindi => "Local Web उपलब्ध नहीं",
+            Self::Chinese => "Local Web 不可用",
+            Self::Swedish => "Local Web inte tillgängligt",
         }
     }
     pub fn loading_projects(self) -> &'static str {
@@ -2831,39 +2833,39 @@ impl Lang {
         match self {
             Self::English => "Refresh projects, sync domains or repair setup.",
             Self::Italiano => {
-                "Aggiorna i dati dei progetti, sincronizza i domini locali o ripara la configurazione di LocalWeb."
+                "Aggiorna i dati dei progetti, sincronizza i domini locali o ripara la configurazione di Local Web."
             }
             Self::Shqip => {
-                "Rifresko të dhënat e projekteve, sinkronizo domenët lokale ose riparo konfigurimin e LocalWeb."
+                "Rifresko të dhënat e projekteve, sinkronizo domenët lokale ose riparo konfigurimin e Local Web."
             }
             Self::Spanish => {
-                "Actualiza los datos de los proyectos, sincroniza los dominios locales o repara la configuración de LocalWeb."
+                "Actualiza los datos de los proyectos, sincroniza los dominios locales o repara la configuración de Local Web."
             }
             Self::French => {
-                "Actualisez les données des projets, synchronisez les domaines locaux ou réparez la configuration de LocalWeb."
+                "Actualisez les données des projets, synchronisez les domaines locaux ou réparez la configuration de Local Web."
             }
             Self::Portuguese => {
-                "Atualize os dados dos projetos, sincronize os domínios locais ou repare a configuração do LocalWeb."
+                "Atualize os dados dos projetos, sincronize os domínios locais ou repare a configuração do Local Web."
             }
             Self::Russian => {
-                "Обновите данные проектов, синхронизируйте локальные домены или восстановите настройку LocalWeb."
+                "Обновите данные проектов, синхронизируйте локальные домены или восстановите настройку Local Web."
             }
             Self::Polish => {
-                "Odśwież dane projektów, zsynchronizuj domeny lokalne lub napraw konfigurację LocalWeb."
+                "Odśwież dane projektów, zsynchronizuj domeny lokalne lub napraw konfigurację Local Web."
             }
             Self::Ukrainian => {
-                "Оновіть дані проєктів, синхронізуйте локальні домени або відновіть налаштування LocalWeb."
+                "Оновіть дані проєктів, синхронізуйте локальні домени або відновіть налаштування Local Web."
             }
             Self::Turkish => {
-                "Proje verilerini yenileyin, yerel alan adlarını eşitleyin veya LocalWeb kurulumunu onarın."
+                "Proje verilerini yenileyin, yerel alan adlarını eşitleyin veya Local Web kurulumunu onarın."
             }
             Self::Greek => {
-                "Ανανεώστε τα δεδομένα των έργων, συγχρονίστε τους τοπικούς τομείς ή επιδιορθώστε τη ρύθμιση του LocalWeb."
+                "Ανανεώστε τα δεδομένα των έργων, συγχρονίστε τους τοπικούς τομείς ή επιδιορθώστε τη ρύθμιση του Local Web."
             }
-            Self::Hindi => "प्रोजेक्ट डेटा रीफ़्रेश करें, स्थानीय डोमेन सिंक करें या LocalWeb सेटअप ठीक करें।",
-            Self::Chinese => "刷新项目数据、同步本地域名或修复 LocalWeb 设置。",
+            Self::Hindi => "प्रोजेक्ट डेटा रीफ़्रेश करें, स्थानीय डोमेन सिंक करें या Local Web सेटअप ठीक करें।",
+            Self::Chinese => "刷新项目数据、同步本地域名或修复 Local Web 设置。",
             Self::Swedish => {
-                "Uppdatera projektdata, synkronisera lokala domäner eller reparera LocalWeb-konfigurationen."
+                "Uppdatera projektdata, synkronisera lokala domäner eller reparera Local Web-konfigurationen."
             }
         }
     }
@@ -2935,44 +2937,44 @@ impl Lang {
     pub fn settings_mcp_missing(self) -> &'static str {
         match self {
             Self::English => {
-                "MCP server not found. Reinstall LocalWeb or add localweb-mcp to PATH."
+                "MCP server not found. Reinstall Local Web or add localweb-mcp to PATH."
             }
             Self::Italiano => {
-                "Il binario localweb-mcp non è stato trovato. Installa il pacchetto LocalWeb o aggiungilo al PATH."
+                "Il binario localweb-mcp non è stato trovato. Installa il pacchetto Local Web o aggiungilo al PATH."
             }
             Self::Shqip => {
-                "Binari localweb-mcp nuk u gjet. Instalo paketën LocalWeb ose shtoje në PATH."
+                "Binari localweb-mcp nuk u gjet. Instalo paketën Local Web ose shtoje në PATH."
             }
             Self::Spanish => {
-                "No se encontró el binario localweb-mcp. Instala el paquete LocalWeb o añádelo al PATH."
+                "No se encontró el binario localweb-mcp. Instala el paquete Local Web o añádelo al PATH."
             }
             Self::French => {
-                "Le binaire localweb-mcp est introuvable. Installez le paquet LocalWeb ou ajoutez-le au PATH."
+                "Le binaire localweb-mcp est introuvable. Installez le paquet Local Web ou ajoutez-le au PATH."
             }
             Self::Portuguese => {
-                "O binário localweb-mcp não foi encontrado. Instale o pacote LocalWeb ou adicione-o ao PATH."
+                "O binário localweb-mcp não foi encontrado. Instale o pacote Local Web ou adicione-o ao PATH."
             }
             Self::Russian => {
-                "Двоичный файл localweb-mcp не найден. Установите пакет LocalWeb или добавьте его в PATH."
+                "Двоичный файл localweb-mcp не найден. Установите пакет Local Web или добавьте его в PATH."
             }
             Self::Polish => {
-                "Nie znaleziono pliku localweb-mcp. Zainstaluj pakiet LocalWeb lub dodaj go do PATH."
+                "Nie znaleziono pliku localweb-mcp. Zainstaluj pakiet Local Web lub dodaj go do PATH."
             }
             Self::Ukrainian => {
-                "Двійковий файл localweb-mcp не знайдено. Встановіть пакет LocalWeb або додайте його до PATH."
+                "Двійковий файл localweb-mcp не знайдено. Встановіть пакет Local Web або додайте його до PATH."
             }
             Self::Turkish => {
-                "localweb-mcp ikili dosyası bulunamadı. LocalWeb paketini kurun veya PATH'e ekleyin."
+                "localweb-mcp ikili dosyası bulunamadı. Local Web paketini kurun veya PATH'e ekleyin."
             }
             Self::Greek => {
-                "Το εκτελέσιμο localweb-mcp δεν βρέθηκε. Εγκαταστήστε το πακέτο LocalWeb ή προσθέστε το στο PATH."
+                "Το εκτελέσιμο localweb-mcp δεν βρέθηκε. Εγκαταστήστε το πακέτο Local Web ή προσθέστε το στο PATH."
             }
-            Self::Hindi => "localweb-mcp बाइनरी नहीं मिली। LocalWeb पैकेज इंस्टॉल करें या इसे PATH में जोड़ें।",
+            Self::Hindi => "localweb-mcp बाइनरी नहीं मिली। Local Web पैकेज इंस्टॉल करें या इसे PATH में जोड़ें।",
             Self::Chinese => {
-                "未找到 localweb-mcp 可执行文件。请安装 LocalWeb 软件包或将其加入 PATH。"
+                "未找到 localweb-mcp 可执行文件。请安装 Local Web 软件包或将其加入 PATH。"
             }
             Self::Swedish => {
-                "Binärfilen localweb-mcp hittades inte. Installera LocalWeb-paketet eller lägg till den i PATH."
+                "Binärfilen localweb-mcp hittades inte. Installera Local Web-paketet eller lägg till den i PATH."
             }
         }
     }
@@ -3111,43 +3113,43 @@ impl Lang {
 
     pub fn settings_read_only(self) -> &'static str {
         match self {
-            Self::English => "Edit config.toml, then restart LocalWeb to apply changes.",
+            Self::English => "Edit config.toml, then restart Local Web to apply changes.",
             Self::Italiano => {
-                "Letto da config.toml. Modifica il file e riavvia LocalWeb per applicare le modifiche."
+                "Letto da config.toml. Modifica il file e riavvia Local Web per applicare le modifiche."
             }
             Self::Shqip => {
-                "Lexohet nga config.toml. Ndrysho skedarin dhe rinis LocalWeb për t'i aplikuar ndryshimet."
+                "Lexohet nga config.toml. Ndrysho skedarin dhe rinis Local Web për t'i aplikuar ndryshimet."
             }
             Self::Spanish => {
-                "Se lee de config.toml. Edita el archivo y reinicia LocalWeb para aplicar los cambios."
+                "Se lee de config.toml. Edita el archivo y reinicia Local Web para aplicar los cambios."
             }
             Self::French => {
-                "Lu depuis config.toml. Modifiez le fichier et redémarrez LocalWeb pour appliquer les changements."
+                "Lu depuis config.toml. Modifiez le fichier et redémarrez Local Web pour appliquer les changements."
             }
             Self::Portuguese => {
-                "Lido de config.toml. Edite o ficheiro e reinicie o LocalWeb para aplicar as alterações."
+                "Lido de config.toml. Edite o ficheiro e reinicie o Local Web para aplicar as alterações."
             }
             Self::Russian => {
-                "Читается из config.toml. Измените файл и перезапустите LocalWeb, чтобы применить изменения."
+                "Читается из config.toml. Измените файл и перезапустите Local Web, чтобы применить изменения."
             }
             Self::Polish => {
-                "Odczytywane z config.toml. Edytuj plik i uruchom ponownie LocalWeb, aby zastosować zmiany."
+                "Odczytywane z config.toml. Edytuj plik i uruchom ponownie Local Web, aby zastosować zmiany."
             }
             Self::Ukrainian => {
-                "Читається з config.toml. Змініть файл і перезапустіть LocalWeb, щоб застосувати зміни."
+                "Читається з config.toml. Змініть файл і перезапустіть Local Web, щоб застосувати зміни."
             }
             Self::Turkish => {
-                "config.toml dosyasından okunur. Değişiklikleri uygulamak için dosyayı düzenleyip LocalWeb'i yeniden başlatın."
+                "config.toml dosyasından okunur. Değişiklikleri uygulamak için dosyayı düzenleyip Local Web'i yeniden başlatın."
             }
             Self::Greek => {
-                "Διαβάζεται από το config.toml. Επεξεργαστείτε το αρχείο και επανεκκινήστε το LocalWeb για να εφαρμοστούν οι αλλαγές."
+                "Διαβάζεται από το config.toml. Επεξεργαστείτε το αρχείο και επανεκκινήστε το Local Web για να εφαρμοστούν οι αλλαγές."
             }
             Self::Hindi => {
-                "config.toml से पढ़ा जाता है। बदलाव लागू करने के लिए फ़ाइल संपादित करें और LocalWeb को पुनः आरंभ करें।"
+                "config.toml से पढ़ा जाता है। बदलाव लागू करने के लिए फ़ाइल संपादित करें और Local Web को पुनः आरंभ करें।"
             }
-            Self::Chinese => "读取自 config.toml。编辑该文件并重启 LocalWeb 以应用更改。",
+            Self::Chinese => "读取自 config.toml。编辑该文件并重启 Local Web 以应用更改。",
             Self::Swedish => {
-                "Läses från config.toml. Redigera filen och starta om LocalWeb för att tillämpa ändringarna."
+                "Läses från config.toml. Redigera filen och starta om Local Web för att tillämpa ändringarna."
             }
         }
     }
@@ -3252,42 +3254,42 @@ impl Lang {
     pub fn stop_hint(self) -> &'static str {
         match self {
             Self::English => {
-                "Stops LocalWeb and all projects. Source files and databases are kept."
+                "Stops Local Web and all projects. Source files and databases are kept."
             }
             Self::Italiano => {
-                "Ferma LocalWeb e tutti i progetti attivi. Sorgenti e dati dei database restano."
+                "Ferma Local Web e tutti i progetti attivi. Sorgenti e dati dei database restano."
             }
-            Self::Shqip => "Ndalon LocalWeb dhe projektet aktive. Skedarët dhe të dhënat ruhen.",
+            Self::Shqip => "Ndalon Local Web dhe projektet aktive. Skedarët dhe të dhënat ruhen.",
             Self::Spanish => {
-                "Detiene LocalWeb y todos los proyectos activos. Los archivos de origen y los datos de las bases de datos se conservan."
+                "Detiene Local Web y todos los proyectos activos. Los archivos de origen y los datos de las bases de datos se conservan."
             }
             Self::French => {
-                "Arrête LocalWeb et tous les projets actifs. Les fichiers source et les données des bases sont conservés."
+                "Arrête Local Web et tous les projets actifs. Les fichiers source et les données des bases sont conservés."
             }
             Self::Portuguese => {
-                "Para o LocalWeb e todos os projetos ativos. Os ficheiros de origem e os dados das bases de dados são mantidos."
+                "Para o Local Web e todos os projetos ativos. Os ficheiros de origem e os dados das bases de dados são mantidos."
             }
             Self::Russian => {
-                "Останавливает LocalWeb и все активные проекты. Исходные файлы и данные баз сохраняются."
+                "Останавливает Local Web и все активные проекты. Исходные файлы и данные баз сохраняются."
             }
             Self::Polish => {
-                "Zatrzymuje LocalWeb i wszystkie aktywne projekty. Pliki źródłowe i dane baz danych zostają zachowane."
+                "Zatrzymuje Local Web i wszystkie aktywne projekty. Pliki źródłowe i dane baz danych zostają zachowane."
             }
             Self::Ukrainian => {
-                "Зупиняє LocalWeb і всі активні проєкти. Вихідні файли та дані баз зберігаються."
+                "Зупиняє Local Web і всі активні проєкти. Вихідні файли та дані баз зберігаються."
             }
             Self::Turkish => {
-                "LocalWeb'i ve tüm etkin projeleri durdurur. Kaynak dosyalar ve veritabanı verileri korunur."
+                "Local Web'i ve tüm etkin projeleri durdurur. Kaynak dosyalar ve veritabanı verileri korunur."
             }
             Self::Greek => {
-                "Σταματά το LocalWeb και όλα τα ενεργά έργα. Τα αρχεία πηγαίου κώδικα και τα δεδομένα των βάσεων διατηρούνται."
+                "Σταματά το Local Web και όλα τα ενεργά έργα. Τα αρχεία πηγαίου κώδικα και τα δεδομένα των βάσεων διατηρούνται."
             }
             Self::Hindi => {
-                "LocalWeb और सभी सक्रिय प्रोजेक्ट बंद करता है। स्रोत फ़ाइलें और डेटाबेस डेटा सुरक्षित रहते हैं।"
+                "Local Web और सभी सक्रिय प्रोजेक्ट बंद करता है। स्रोत फ़ाइलें और डेटाबेस डेटा सुरक्षित रहते हैं।"
             }
-            Self::Chinese => "停止 LocalWeb 和所有活跃项目。源文件和数据库数据会保留。",
+            Self::Chinese => "停止 Local Web 和所有活跃项目。源文件和数据库数据会保留。",
             Self::Swedish => {
-                "Stoppar LocalWeb och alla aktiva projekt. Källfiler och databasdata behålls."
+                "Stoppar Local Web och alla aktiva projekt. Källfiler och databasdata behålls."
             }
         }
     }
@@ -4233,44 +4235,44 @@ impl Lang {
     pub fn environment_help(self) -> &'static str {
         match self {
             Self::English => {
-                "Use these values in your app's config. LocalWeb won't edit your files."
+                "Use these values in your app's config. Local Web won't edit your files."
             }
             Self::Italiano => {
-                "Usa questi valori nella configurazione dell'app. LocalWeb non modifica il file .env."
+                "Usa questi valori nella configurazione dell'app. Local Web non modifica il file .env."
             }
             Self::Shqip => {
-                "Përdor këto vlera në konfigurimin e aplikacionit. LocalWeb nuk ndryshon skedarin .env."
+                "Përdor këto vlera në konfigurimin e aplikacionit. Local Web nuk ndryshon skedarin .env."
             }
             Self::Spanish => {
-                "Usa estos valores en la configuración de tu app. LocalWeb no modifica tu archivo .env."
+                "Usa estos valores en la configuración de tu app. Local Web no modifica tu archivo .env."
             }
             Self::French => {
-                "Utilisez ces valeurs dans la configuration de votre app. LocalWeb ne modifie pas votre fichier .env."
+                "Utilisez ces valeurs dans la configuration de votre app. Local Web ne modifie pas votre fichier .env."
             }
             Self::Portuguese => {
-                "Use estes valores na configuração da sua app. O LocalWeb não altera o seu ficheiro .env."
+                "Use estes valores na configuração da sua app. O Local Web não altera o seu ficheiro .env."
             }
             Self::Russian => {
-                "Используйте эти значения в конфигурации приложения. LocalWeb не изменяет ваш файл .env."
+                "Используйте эти значения в конфигурации приложения. Local Web не изменяет ваш файл .env."
             }
             Self::Polish => {
-                "Użyj tych wartości w konfiguracji aplikacji. LocalWeb nie modyfikuje pliku .env."
+                "Użyj tych wartości w konfiguracji aplikacji. Local Web nie modyfikuje pliku .env."
             }
             Self::Ukrainian => {
-                "Використовуйте ці значення в конфігурації застосунку. LocalWeb не змінює ваш файл .env."
+                "Використовуйте ці значення в конфігурації застосунку. Local Web не змінює ваш файл .env."
             }
             Self::Turkish => {
-                "Bu değerleri uygulamanızın yapılandırmasında kullanın. LocalWeb .env dosyanızı değiştirmez."
+                "Bu değerleri uygulamanızın yapılandırmasında kullanın. Local Web .env dosyanızı değiştirmez."
             }
             Self::Greek => {
-                "Χρησιμοποιήστε αυτές τις τιμές στη ρύθμιση της εφαρμογής σας. Το LocalWeb δεν τροποποιεί το αρχείο .env."
+                "Χρησιμοποιήστε αυτές τις τιμές στη ρύθμιση της εφαρμογής σας. Το Local Web δεν τροποποιεί το αρχείο .env."
             }
             Self::Hindi => {
-                "इन मानों को अपने ऐप की कॉन्फ़िगरेशन में उपयोग करें। LocalWeb आपकी .env फ़ाइल नहीं बदलता।"
+                "इन मानों को अपने ऐप की कॉन्फ़िगरेशन में उपयोग करें। Local Web आपकी .env फ़ाइल नहीं बदलता।"
             }
-            Self::Chinese => "在应用配置中使用这些值。LocalWeb 不会修改你的 .env 文件。",
+            Self::Chinese => "在应用配置中使用这些值。Local Web 不会修改你的 .env 文件。",
             Self::Swedish => {
-                "Använd dessa värden i appens konfiguration. LocalWeb redigerar inte din .env-fil."
+                "Använd dessa värden i appens konfiguration. Local Web redigerar inte din .env-fil."
             }
         }
     }
@@ -4439,19 +4441,19 @@ impl Lang {
     pub fn notice_stopped(self) -> &'static str {
         match self {
             Self::English => copy::LOCALWEB_STOPPED,
-            Self::Italiano => "LocalWeb fermato",
-            Self::Shqip => "LocalWeb u ndalua",
-            Self::Spanish => "LocalWeb detenido",
-            Self::French => "LocalWeb arrêté",
-            Self::Portuguese => "LocalWeb parado",
-            Self::Russian => "LocalWeb остановлен",
-            Self::Polish => "LocalWeb zatrzymany",
-            Self::Ukrainian => "LocalWeb зупинено",
-            Self::Turkish => "LocalWeb durduruldu",
-            Self::Greek => "Το LocalWeb σταμάτησε",
-            Self::Hindi => "LocalWeb बंद हो गया",
-            Self::Chinese => "LocalWeb 已停止",
-            Self::Swedish => "LocalWeb stoppat",
+            Self::Italiano => "Local Web fermato",
+            Self::Shqip => "Local Web u ndalua",
+            Self::Spanish => "Local Web detenido",
+            Self::French => "Local Web arrêté",
+            Self::Portuguese => "Local Web parado",
+            Self::Russian => "Local Web остановлен",
+            Self::Polish => "Local Web zatrzymany",
+            Self::Ukrainian => "Local Web зупинено",
+            Self::Turkish => "Local Web durduruldu",
+            Self::Greek => "Το Local Web σταμάτησε",
+            Self::Hindi => "Local Web बंद हो गया",
+            Self::Chinese => "Local Web 已停止",
+            Self::Swedish => "Local Web stoppat",
         }
     }
     pub fn notice_project_started(self) -> &'static str {
@@ -5102,46 +5104,46 @@ impl Lang {
     pub fn settings_shell_remove_body(self) -> &'static str {
         match self {
             Self::English => {
-                "The shims and the LocalWeb block in the shell startup file will be removed. Project runtimes remain available through localweb commands and the desktop app."
+                "The shims and the Local Web block in the shell startup file will be removed. Project runtimes remain available through localweb commands and the desktop app."
             }
             Self::Italiano => {
-                "Verranno rimossi gli shim e il blocco LocalWeb nel file di avvio della shell. I runtime dei progetti restano disponibili tramite i comandi localweb e l'app desktop."
+                "Verranno rimossi gli shim e il blocco Local Web nel file di avvio della shell. I runtime dei progetti restano disponibili tramite i comandi localweb e l'app desktop."
             }
             Self::Shqip => {
-                "Shim-t dhe blloku LocalWeb në skedarin e nisjes së shell-it do të hiqen. Runtime-t e projekteve mbeten të disponueshme përmes komandave localweb dhe aplikacionit desktop."
+                "Shim-t dhe blloku Local Web në skedarin e nisjes së shell-it do të hiqen. Runtime-t e projekteve mbeten të disponueshme përmes komandave localweb dhe aplikacionit desktop."
             }
             Self::Spanish => {
-                "Se quitarán los shims y el bloque de LocalWeb del archivo de inicio de la shell. Los runtimes de los proyectos siguen disponibles mediante los comandos localweb y la aplicación de escritorio."
+                "Se quitarán los shims y el bloque de Local Web del archivo de inicio de la shell. Los runtimes de los proyectos siguen disponibles mediante los comandos localweb y la aplicación de escritorio."
             }
             Self::French => {
-                "Les shims et le bloc LocalWeb du fichier de démarrage du shell seront supprimés. Les runtimes des projets restent disponibles via les commandes localweb et l’application de bureau."
+                "Les shims et le bloc Local Web du fichier de démarrage du shell seront supprimés. Les runtimes des projets restent disponibles via les commandes localweb et l’application de bureau."
             }
             Self::Portuguese => {
-                "Os shims e o bloco LocalWeb no arquivo de inicialização do shell serão removidos. Os runtimes dos projetos continuam disponíveis pelos comandos localweb e pelo aplicativo desktop."
+                "Os shims e o bloco Local Web no arquivo de inicialização do shell serão removidos. Os runtimes dos projetos continuam disponíveis pelos comandos localweb e pelo aplicativo desktop."
             }
             Self::Russian => {
-                "Шимы и блок LocalWeb в файле запуска оболочки будут удалены. Среды проектов останутся доступны через команды localweb и настольное приложение."
+                "Шимы и блок Local Web в файле запуска оболочки будут удалены. Среды проектов останутся доступны через команды localweb и настольное приложение."
             }
             Self::Polish => {
-                "Shimy i blok LocalWeb w pliku startowym powłoki zostaną usunięte. Środowiska projektów pozostaną dostępne przez polecenia localweb i aplikację desktopową."
+                "Shimy i blok Local Web w pliku startowym powłoki zostaną usunięte. Środowiska projektów pozostaną dostępne przez polecenia localweb i aplikację desktopową."
             }
             Self::Ukrainian => {
-                "Шими та блок LocalWeb у файлі запуску оболонки буде видалено. Середовища проєктів залишаться доступними через команди localweb і настільний застосунок."
+                "Шими та блок Local Web у файлі запуску оболонки буде видалено. Середовища проєктів залишаться доступними через команди localweb і настільний застосунок."
             }
             Self::Turkish => {
-                "Shim'ler ve kabuk başlangıç dosyasındaki LocalWeb bloğu kaldırılacak. Proje çalışma ortamları localweb komutları ve masaüstü uygulamasıyla kullanılabilir kalır."
+                "Shim'ler ve kabuk başlangıç dosyasındaki Local Web bloğu kaldırılacak. Proje çalışma ortamları localweb komutları ve masaüstü uygulamasıyla kullanılabilir kalır."
             }
             Self::Greek => {
-                "Τα shims και το μπλοκ LocalWeb στο αρχείο εκκίνησης του κελύφους θα αφαιρεθούν. Τα περιβάλλοντα έργων παραμένουν διαθέσιμα μέσω εντολών localweb και της εφαρμογής επιφάνειας εργασίας."
+                "Τα shims και το μπλοκ Local Web στο αρχείο εκκίνησης του κελύφους θα αφαιρεθούν. Τα περιβάλλοντα έργων παραμένουν διαθέσιμα μέσω εντολών localweb και της εφαρμογής επιφάνειας εργασίας."
             }
             Self::Hindi => {
-                "शिम और शेल स्टार्टअप फ़ाइल में LocalWeb ब्लॉक हटा दिए जाएँगे। प्रोजेक्ट रनटाइम localweb कमांड और डेस्कटॉप ऐप से उपलब्ध रहेंगे।"
+                "शिम और शेल स्टार्टअप फ़ाइल में Local Web ब्लॉक हटा दिए जाएँगे। प्रोजेक्ट रनटाइम localweb कमांड और डेस्कटॉप ऐप से उपलब्ध रहेंगे।"
             }
             Self::Chinese => {
-                "将移除 Shim 以及 Shell 启动文件中的 LocalWeb 区块。项目运行时仍可通过 localweb 命令和桌面应用使用。"
+                "将移除 Shim 以及 Shell 启动文件中的 Local Web 区块。项目运行时仍可通过 localweb 命令和桌面应用使用。"
             }
             Self::Swedish => {
-                "Shimarna och LocalWeb-blocket i skalets startfil tas bort. Projektens körmiljöer är fortfarande tillgängliga via localweb-kommandon och skrivbordsappen."
+                "Shimarna och Local Web-blocket i skalets startfil tas bort. Projektens körmiljöer är fortfarande tillgängliga via localweb-kommandon och skrivbordsappen."
             }
         }
     }
@@ -5200,5 +5202,32 @@ impl Lang {
             Self::Chinese => "Shell 集成已移除。",
             Self::Swedish => "Skalsintegrationen togs bort.",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn language_badges_are_unique_two_letter_codes() {
+        let badges = Lang::ALL
+            .into_iter()
+            .map(Lang::initials)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(badges.len(), Lang::ALL.len());
+        for badge in badges {
+            assert_eq!(badge.len(), 2, "badge {badge:?} must have two letters");
+            assert!(
+                badge.chars().all(|letter| letter.is_ascii_uppercase()),
+                "badge {badge:?} must use ASCII uppercase letters"
+            );
+        }
+    }
+
+    #[test]
+    fn english_marks_running_projects_as_active() {
+        assert_eq!(Lang::English.badge_active(), "Active");
     }
 }

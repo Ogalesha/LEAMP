@@ -43,21 +43,21 @@ struct Cli {
 )]
 #[derive(Subcommand)]
 enum CommandKind {
-    #[command(about = "Set up LocalWeb")]
+    #[command(about = "Set up Local Web")]
     Setup {
         /// Leave the shell and the user PATH untouched.
         #[arg(long)]
         no_shell_integration: bool,
     },
-    #[command(about = "Start LocalWeb")]
+    #[command(about = "Start Local Web")]
     Start {
         /// Restart even when the daemon is already serving.
         #[arg(long)]
         restart: bool,
     },
-    #[command(about = "Stop LocalWeb and running projects")]
+    #[command(about = "Stop Local Web and running projects")]
     Shutdown,
-    #[command(about = "Show LocalWeb status")]
+    #[command(about = "Show Local Web status")]
     Status {
         #[arg(long)]
         json: bool,
@@ -123,7 +123,7 @@ enum CommandKind {
         #[command(subcommand)]
         command: ProjectCommand,
     },
-    #[command(about = "Start LocalWeb at login")]
+    #[command(about = "Start Local Web at login")]
     Autostart {
         #[command(subcommand)]
         command: Toggle,
@@ -133,7 +133,7 @@ enum CommandKind {
         #[command(subcommand)]
         command: RuntimeCommand,
     },
-    #[command(about = "Manage this account's LocalWeb data")]
+    #[command(about = "Manage this account's Local Web data")]
     Data {
         #[command(subcommand)]
         command: DataCommand,
@@ -159,7 +159,7 @@ enum CommandKind {
 
 #[derive(Subcommand, Clone, Copy)]
 enum IntegrationCommand {
-    #[command(about = "Put the LocalWeb tool shims on this account's PATH")]
+    #[command(about = "Put the Local Web tool shims on this account's PATH")]
     Install,
     #[command(about = "Remove the shims and the managed shell block")]
     Remove,
@@ -173,7 +173,7 @@ enum IntegrationCommand {
 
 #[derive(Subcommand)]
 enum DataCommand {
-    #[command(about = "Permanently delete this account's LocalWeb data")]
+    #[command(about = "Permanently delete this account's Local Web data")]
     Purge {
         #[arg(long)]
         dry_run: bool,
@@ -300,7 +300,7 @@ enum Toggle {
 enum CaCommand {
     /// Check HTTPS certificate trust.
     Status,
-    #[command(about = "Trust the LocalWeb HTTPS certificate")]
+    #[command(about = "Trust the Local Web HTTPS certificate")]
     Install,
     /// Remove HTTPS certificate trust.
     Remove,
@@ -377,7 +377,7 @@ enum ProjectCommand {
         /// Local database port. Assigned automatically if omitted.
         #[arg(long = "db-port", value_parser = clap::value_parser!(u16).range(1024..))]
         database_port: Option<u16>,
-        #[arg(long, help = "Start this project when LocalWeb starts")]
+        #[arg(long, help = "Start this project when Local Web starts")]
         autostart: bool,
     },
     /// Show project settings and status.
@@ -444,13 +444,13 @@ enum ProjectCommand {
         #[arg(
             long,
             conflicts_with = "no_autostart",
-            help = "Start the project when LocalWeb starts"
+            help = "Start the project when Local Web starts"
         )]
         autostart: bool,
         #[arg(
             long = "no-autostart",
             conflicts_with = "autostart",
-            help = "Keep the project stopped when LocalWeb starts"
+            help = "Keep the project stopped when Local Web starts"
         )]
         no_autostart: bool,
         #[arg(long)]
@@ -555,7 +555,7 @@ async fn project_status(paths: &Paths, name: &str) -> Result<localweb_core::Proj
         },
     )
     .await
-    .context("Can't reach LocalWeb. Run `localweb start`.")?;
+    .context("Can't reach Local Web. Run `localweb start`.")?;
     match response {
         Response::Project(status) => Ok(status),
         Response::Error { code, message } => bail!("{code}: {message}"),
@@ -731,7 +731,7 @@ async fn main() -> Result<()> {
                 Toggle::Disable => (false, "disable"),
             };
             localweb_core::service::set_autostart(enable)?;
-            println!("LocalWeb login autostart {action}d");
+            println!("Local Web login autostart {action}d");
             return Ok(());
         }
         CommandKind::Shutdown => Request::Shutdown,
@@ -915,7 +915,7 @@ async fn main() -> Result<()> {
     };
     let response = send_request(&paths, request)
         .await
-        .context("Can't reach LocalWeb. Run `localweb start`.")?;
+        .context("Can't reach Local Web. Run `localweb start`.")?;
     if let Response::Error { code, message } = &response {
         bail!("{code}: {message}");
     }
@@ -939,7 +939,7 @@ async fn main() -> Result<()> {
                 "stopped".to_owned()
             };
             println!(
-                "LocalWeb: running\nHTTPS gateway: {gateway}\nProjects: {} total, {} running",
+                "Local Web: running\nHTTPS gateway: {gateway}\nProjects: {} total, {} running",
                 status.project_count, status.active_projects
             );
         }
@@ -1084,7 +1084,7 @@ async fn start_daemon(paths: &Paths, restart: bool) -> Result<()> {
             // alive but busy or stuck. Restarting it would interrupt a long
             // restore, so report it and let the user decide.
             bail!(
-                "LocalWeb is running but didn't answer in time; try again in a moment or run `localweb start --restart`"
+                "Local Web is running but didn't answer in time; try again in a moment or run `localweb start --restart`"
             );
         }
         StartAction::StartService => {
@@ -1118,14 +1118,14 @@ async fn wait_for_daemon(paths: &Paths) -> Result<()> {
             Ok(Ok(Response::Status(status))) if status.ready => return Ok(()),
             Ok(Ok(Response::Status(_))) => {
                 note_daemon_reply(&mut deadline);
-                "LocalWeb is still restoring projects".to_owned()
+                "Local Web is still restoring projects".to_owned()
             }
             Ok(Ok(response)) => format!("unexpected daemon response: {response:?}"),
             Ok(Err(error)) => error.to_string(),
             Err(_) => copy::NO_RESPONSE.to_owned(),
         };
         if tokio::time::Instant::now() >= deadline {
-            bail!("LocalWeb didn't start: {error}");
+            bail!("Local Web didn't start: {error}");
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
@@ -1163,9 +1163,9 @@ fn setup(paths: &Paths, no_shell_integration: bool) -> Result<()> {
 /// same command, so setup still completes when a shell file is not writable.
 fn install_integration_with_notice(paths: &Paths) {
     if let Err(error) = install_integration(paths) {
-        eprintln!("LocalWeb: shell integration was not installed: {error:#}");
+        eprintln!("Local Web: shell integration was not installed: {error:#}");
         eprintln!(
-            "LocalWeb: retry with `localweb integration install` or from Settings in the desktop app."
+            "Local Web: retry with `localweb integration install` or from Settings in the desktop app."
         );
     }
 }
@@ -1254,7 +1254,7 @@ fn build_execution(spec: &ExecutionSpec, name: &str, kind: ExecutionKind) -> Res
             let phar = spec
                 .composer_phar
                 .as_ref()
-                .context("Composer 2 is not installed in LocalWeb runtime storage")?;
+                .context("Composer 2 is not installed in Local Web runtime storage")?;
             let mut cmd = Command::new(&spec.php);
             if let Some(ini) = &spec.php_ini {
                 cmd.arg("-n").arg("-c").arg(ini);
@@ -1343,10 +1343,16 @@ const SHIM_TOOLS: [&str; 5] = ["php", "composer", "node", "npm", "npx"];
 
 /// Opens the block `localweb integration` owns in a shell startup file.
 #[cfg(unix)]
-const SHELL_BLOCK_BEGIN: &str = "# BEGIN LOCALWEB SHELL";
+const SHELL_BLOCK_BEGIN: &str = "# BEGIN LOCAL WEB SHELL";
 /// Closes the block `localweb integration` owns in a shell startup file.
 #[cfg(unix)]
-const SHELL_BLOCK_END: &str = "# END LOCALWEB SHELL";
+const SHELL_BLOCK_END: &str = "# END LOCAL WEB SHELL";
+/// Legacy opening marker kept so upgrades remove the previous block.
+#[cfg(unix)]
+const LEGACY_SHELL_BLOCK_BEGIN: &str = "# BEGIN LOCALWEB SHELL";
+/// Legacy closing marker kept so upgrades remove the previous block.
+#[cfg(unix)]
+const LEGACY_SHELL_BLOCK_END: &str = "# END LOCALWEB SHELL";
 
 /// Returns the tool name when `localweb` was started through a shim link.
 fn shim_tool() -> Option<String> {
@@ -1421,8 +1427,8 @@ fn warn_fallback(paths: Option<&Paths>, tool: &str) {
         |_| format!("the system {tool}"),
         |path| path.display().to_string(),
     );
-    eprintln!("LocalWeb: the daemon did not answer, so {tool} uses {target}.");
-    eprintln!("LocalWeb: run `localweb start` to use project runtimes here.");
+    eprintln!("Local Web: the daemon did not answer, so {tool} uses {target}.");
+    eprintln!("Local Web: run `localweb start` to use project runtimes here.");
 }
 
 fn run_system_tool(paths: Option<&Paths>, tool: &str, args: Vec<OsString>) -> Result<()> {
@@ -1451,7 +1457,7 @@ fn system_tool(paths: Option<&Paths>, tool: &str) -> Result<PathBuf> {
             }
         }
     }
-    bail!("{tool} is not installed on PATH outside LocalWeb projects")
+    bail!("{tool} is not installed on PATH outside Local Web projects")
 }
 
 /// Guards against a shim found outside the integration directory.
@@ -1503,7 +1509,7 @@ fn integration_dir(paths: &Paths) -> PathBuf {
 fn install_integration(paths: &Paths) -> Result<()> {
     paths.create()?;
     let dir = install_shims(paths)?;
-    println!("LocalWeb shims are ready in {}", dir.display());
+    println!("Local Web shims are ready in {}", dir.display());
     configure_shell(&dir)?;
     println!("Run `php -v` inside a project folder to use its PHP.");
     Ok(())
@@ -1548,7 +1554,7 @@ fn remove_integration(paths: &Paths) -> Result<()> {
     }
     #[cfg(windows)]
     if remove_path_entry_from_environment(&integration_dir(paths))? {
-        println!("Removed the LocalWeb entry from the user PATH.");
+        println!("Removed the Local Web entry from the user PATH.");
         changed = true;
     }
     if changed {
@@ -1669,7 +1675,7 @@ fn install_shims(paths: &Paths) -> Result<PathBuf> {
                     .with_context(|| format!("cannot replace {}", link.display()))?;
             }
             Ok(_) => bail!(
-                "{} already exists and is not a LocalWeb shim; move it away first",
+                "{} already exists and is not a Local Web shim; move it away first",
                 link.display()
             ),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -1691,9 +1697,10 @@ fn install_shims(paths: &Paths) -> Result<PathBuf> {
         let script = dir.join(format!("{tool}.cmd"));
         if let Ok(existing) = std::fs::read_to_string(&script)
             && !existing.contains(SHIM_MARKER)
+            && !existing.contains(LEGACY_SHIM_MARKER)
         {
             bail!(
-                "{} already exists and is not a LocalWeb shim; move it away first",
+                "{} already exists and is not a Local Web shim; move it away first",
                 script.display()
             );
         }
@@ -1732,7 +1739,9 @@ fn remove_shims(paths: &Paths) -> Result<bool> {
     let mut removed = false;
     for tool in SHIM_TOOLS {
         let script = dir.join(format!("{tool}.cmd"));
-        if std::fs::read_to_string(&script).is_ok_and(|text| text.contains(SHIM_MARKER)) {
+        if std::fs::read_to_string(&script)
+            .is_ok_and(|text| text.contains(SHIM_MARKER) || text.contains(LEGACY_SHIM_MARKER))
+        {
             std::fs::remove_file(&script)
                 .with_context(|| format!("cannot remove {}", script.display()))?;
             removed = true;
@@ -1753,7 +1762,7 @@ fn shim_installed(dir: &Path, tool: &str) -> bool {
 #[cfg(windows)]
 fn shim_installed(dir: &Path, tool: &str) -> bool {
     std::fs::read_to_string(dir.join(format!("{tool}.cmd")))
-        .is_ok_and(|text| text.contains(SHIM_MARKER))
+        .is_ok_and(|text| text.contains(SHIM_MARKER) || text.contains(LEGACY_SHIM_MARKER))
 }
 
 #[cfg(unix)]
@@ -1825,10 +1834,15 @@ fn escape_shell_path(value: &str) -> String {
 
 #[cfg(unix)]
 fn has_managed_block(text: &str) -> bool {
-    match (text.find(SHELL_BLOCK_BEGIN), text.find(SHELL_BLOCK_END)) {
-        (Some(begin), Some(end)) => begin < end,
-        _ => false,
-    }
+    let begin = [SHELL_BLOCK_BEGIN, LEGACY_SHELL_BLOCK_BEGIN]
+        .iter()
+        .filter_map(|marker| text.find(marker))
+        .min();
+    let end = [SHELL_BLOCK_END, LEGACY_SHELL_BLOCK_END]
+        .iter()
+        .filter_map(|marker| text.find(marker))
+        .min();
+    matches!((begin, end), (Some(begin), Some(end)) if begin < end)
 }
 
 #[cfg(unix)]
@@ -1840,11 +1854,11 @@ fn strip_managed_block(text: &str) -> String {
     let mut inside = false;
     for line in text.split_inclusive('\n') {
         let marker = line.trim_end_matches(['\r', '\n']).trim();
-        if marker == SHELL_BLOCK_BEGIN {
+        if marker == SHELL_BLOCK_BEGIN || marker == LEGACY_SHELL_BLOCK_BEGIN {
             inside = true;
             continue;
         }
-        if marker == SHELL_BLOCK_END {
+        if marker == SHELL_BLOCK_END || marker == LEGACY_SHELL_BLOCK_END {
             inside = false;
             continue;
         }
@@ -1901,7 +1915,10 @@ fn remove_managed_blocks() -> Result<Vec<PathBuf>> {
 }
 
 #[cfg(windows)]
-const SHIM_MARKER: &str = "LocalWeb shell integration";
+const SHIM_MARKER: &str = "Local Web shell integration";
+/// Marker written into shims by releases before the product name was normalized.
+#[cfg(windows)]
+const LEGACY_SHIM_MARKER: &str = "LocalWeb shell integration";
 
 /// Splits a `reg query` line into the `REG_*` value it carries.
 #[cfg(any(windows, test))]
@@ -2019,7 +2036,7 @@ fn helper_path() -> Result<PathBuf> {
     if development.is_file() {
         return Ok(development);
     }
-    bail!("localweb-helper is missing; install the LocalWeb package")
+    bail!("localweb-helper is missing; install the Local Web package")
 }
 
 fn run_helper(operation: &str, input: &[u8]) -> Result<()> {
@@ -2073,7 +2090,7 @@ async fn database_command(paths: &Paths, command: DatabaseCommand) -> Result<()>
                 },
             )
             .await
-            .context("Can't reach LocalWeb. Run `localweb start`.")?;
+            .context("Can't reach Local Web. Run `localweb start`.")?;
             finish_database_response(response, json)
         }
     }
@@ -2092,13 +2109,13 @@ async fn snapshot_command(paths: &Paths, command: SnapshotCommand) -> Result<()>
         } => {
             let response = send_request(paths, Request::DatabaseSnapshotCreate { project, name })
                 .await
-                .context("Can't reach LocalWeb. Run `localweb start`.")?;
+                .context("Can't reach Local Web. Run `localweb start`.")?;
             finish_database_response(response, json)
         }
         SnapshotCommand::List { project, json } => {
             let response = send_request(paths, Request::DatabaseSnapshotList { project })
                 .await
-                .context("Can't reach LocalWeb. Run `localweb start`.")?;
+                .context("Can't reach Local Web. Run `localweb start`.")?;
             finish_database_response(response, json)
         }
         SnapshotCommand::Restore {
@@ -2144,7 +2161,7 @@ async fn snapshot_command(paths: &Paths, command: SnapshotCommand) -> Result<()>
                 },
             )
             .await
-            .context("Can't reach LocalWeb. Run `localweb start`.")?;
+            .context("Can't reach Local Web. Run `localweb start`.")?;
             finish_database_response(response, json)
         }
         SnapshotCommand::Delete {
@@ -2166,7 +2183,7 @@ async fn snapshot_command(paths: &Paths, command: SnapshotCommand) -> Result<()>
                 },
             )
             .await
-            .context("Can't reach LocalWeb. Run `localweb start`.")?;
+            .context("Can't reach Local Web. Run `localweb start`.")?;
             finish_database_response(response, json)
         }
         SnapshotCommand::Cleanup { project, yes, json } => {
@@ -2182,7 +2199,7 @@ async fn snapshot_command(paths: &Paths, command: SnapshotCommand) -> Result<()>
                 },
             )
             .await
-            .context("Can't reach LocalWeb. Run `localweb start`.")?;
+            .context("Can't reach Local Web. Run `localweb start`.")?;
             finish_database_response(response, json)
         }
     }
@@ -2227,7 +2244,7 @@ async fn export_command(
             },
         )
         .await
-        .context("Can't reach LocalWeb. Run `localweb start`.");
+        .context("Can't reach Local Web. Run `localweb start`.");
         let response = match response {
             Ok(response) => response,
             Err(error) => {
@@ -2268,7 +2285,7 @@ async fn export_command(
         },
     )
     .await
-    .context("Can't reach LocalWeb. Run `localweb start`.")?;
+    .context("Can't reach Local Web. Run `localweb start`.")?;
     finish_database_response(response, json)
 }
 
@@ -2373,7 +2390,7 @@ async fn data_purge(paths: &Paths, dry_run: bool, yes: bool) -> Result<()> {
         .await
         .is_ok()
     {
-        bail!("LocalWeb is running. Run `localweb shutdown` before purging data.");
+        bail!("Local Web is running. Run `localweb shutdown` before purging data.");
     }
     #[cfg(unix)]
     if localweb_core::current_uid() == 0 {
@@ -2426,10 +2443,10 @@ async fn data_purge(paths: &Paths, dry_run: bool, yes: bool) -> Result<()> {
         existing.push((label, path, size));
     }
     if existing.is_empty() {
-        println!("No LocalWeb data found for this account.");
+        println!("No Local Web data found for this account.");
         return Ok(());
     }
-    println!("LocalWeb data for this account:");
+    println!("Local Web data for this account:");
     for (label, path, size) in &existing {
         println!("  {label:14} {:>10}  {}", human_size(*size), path.display());
     }
@@ -2454,7 +2471,7 @@ async fn data_purge(paths: &Paths, dry_run: bool, yes: bool) -> Result<()> {
             .with_context(|| format!("cannot remove {label} directory {}", path.display()))?;
         println!("Removed {label}: {}", path.display());
     }
-    println!("LocalWeb data deleted for this account.");
+    println!("Local Web data deleted for this account.");
     Ok(())
 }
 
@@ -2511,7 +2528,7 @@ fn install_ca(paths: &Paths) -> Result<()> {
 fn remove_ca(paths: &Paths) -> Result<()> {
     let ca = CaPaths::new(paths);
     if !ca.cert.is_file() {
-        bail!("No LocalWeb HTTPS certificate found for this account.");
+        bail!("No Local Web HTTPS certificate found for this account.");
     }
     localweb_core::platform::remove_browser_ca()?;
     #[cfg(windows)]
@@ -2866,7 +2883,7 @@ mod tests {
     #[test]
     fn user_path_edits_are_idempotent() {
         let current = r"C:\Windows;C:\Tools";
-        let entry = r"C:\Users\dev\AppData\Local\LocalWeb\bin";
+        let entry = r"C:\Users\dev\AppData\Local\Local Web\bin";
         let added = add_path_entry(current, entry);
         assert_eq!(added, format!("{entry};{current}"));
         assert_eq!(add_path_entry(&added, entry), added);
@@ -2896,22 +2913,33 @@ mod tests {
     #[test]
     fn managed_shell_block_is_replaced_in_place() {
         let block =
-            "# BEGIN LOCALWEB SHELL\nlocalweb_bin=\"/opt/localweb/bin\"\n# END LOCALWEB SHELL\n";
+            "# BEGIN LOCAL WEB SHELL\nlocalweb_bin=\"/opt/localweb/bin\"\n# END LOCAL WEB SHELL\n";
         let original = "export EDITOR=vim\n";
         let updated = format!("{original}{block}");
         assert!(has_managed_block(&updated));
         assert_eq!(strip_managed_block(&updated), original);
         assert_eq!(strip_managed_block(original), original);
         assert!(!has_managed_block(
-            "# END LOCALWEB SHELL\n# BEGIN LOCALWEB SHELL\n"
+            "# END LOCAL WEB SHELL\n# BEGIN LOCAL WEB SHELL\n"
         ));
     }
 
     #[cfg(unix)]
     #[test]
+    fn legacy_shell_block_is_removed() {
+        let block =
+            "# BEGIN LOCALWEB SHELL\nlocalweb_bin=\"/opt/localweb/bin\"\n# END LOCALWEB SHELL\n";
+        let original = "export EDITOR=vim\n";
+        let updated = format!("{original}{block}");
+        assert!(has_managed_block(&updated));
+        assert_eq!(strip_managed_block(&updated), original);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn shell_blocks_quote_the_shim_directory() {
-        let posix = shell_block(Path::new("/home/$user/LocalWeb bin"), false);
-        assert!(posix.contains(r#"localweb_bin="/home/\$user/LocalWeb bin""#));
+        let posix = shell_block(Path::new("/home/$user/Local Web bin"), false);
+        assert!(posix.contains(r#"localweb_bin="/home/\$user/Local Web bin""#));
         assert!(posix.starts_with(SHELL_BLOCK_BEGIN));
         assert!(posix.ends_with(&format!("{SHELL_BLOCK_END}\n")));
         let fish = shell_block(Path::new("/home/dev/.local/share/localweb/bin"), true);

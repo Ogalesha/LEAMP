@@ -337,7 +337,7 @@ try:
                 except OSError:
                     pass
                 else:
-                    raise AssertionError("LocalWeb must not listen on plain HTTP port 80")
+                    raise AssertionError("Local Web must not listen on plain HTTP port 80")
                 with socket.create_connection((values["REDIS_HOST"], int(values["REDIS_PORT"])), timeout=5) as redis:
                     redis.sendall(b"PING\r\n")
                     assert redis.recv(32).startswith(b"+PONG")

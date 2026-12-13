@@ -378,7 +378,7 @@ mod linux {
             OsString::from("--expand-environment=no"),
             OsString::from(format!("--unit={unit}")),
             OsString::from("--collect"),
-            OsString::from(format!("--description=LocalWeb worker for {description}")),
+            OsString::from(format!("--description=Local Web worker for {description}")),
             OsString::from(format!(
                 "--working-directory={}",
                 working_directory.display()
@@ -718,7 +718,7 @@ mod windows {
             return Ok(());
         };
         let identity = ProcessIdentity::parse(&contents).ok_or_else(|| LocalWebError::Service(
-            format!("Cannot verify service ownership in {}. Stop older LocalWeb services before restarting.", path.display())
+            format!("Cannot verify service ownership in {}. Stop older Local Web services before restarting.", path.display())
         ))?;
         let Some(_owned_process) = identity.hold() else {
             let _ = fs::remove_file(&path);
@@ -756,7 +756,7 @@ mod windows {
             thread::sleep(Duration::from_millis(100));
         }
         let logs = Paths::discover().map_or_else(
-            |_| "the LocalWeb log directory".into(),
+            |_| "the Local Web log directory".into(),
             |paths| paths.state.join("logs").display().to_string(),
         );
         Err(LocalWebError::Service(format!(
@@ -884,7 +884,7 @@ mod macos {
             return Ok(());
         };
         let identity = ProcessIdentity::parse(&contents).ok_or_else(|| LocalWebError::Service(
-            format!("Cannot verify service ownership in {}. Stop older LocalWeb services before restarting.", path.display())
+            format!("Cannot verify service ownership in {}. Stop older Local Web services before restarting.", path.display())
         ))?;
         signal(identity, libc::SIGTERM)?;
         for _ in 0..200 {
@@ -926,7 +926,7 @@ mod macos {
             thread::sleep(Duration::from_millis(100));
         }
         let logs = Paths::discover().map_or_else(
-            |_| "the LocalWeb log directory".into(),
+            |_| "the Local Web log directory".into(),
             |paths| paths.state.join("logs").display().to_string(),
         );
         Err(LocalWebError::Service(format!(

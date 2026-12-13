@@ -63,7 +63,7 @@ Download the latest verified build from the
 
 - [Ubuntu `.deb`](../../releases/download/rolling/localweb-ubuntu-amd64.deb)
 - [Arch / Omarchy `.pkg.tar.zst`](../../releases/download/rolling/localweb-arch-x86_64.pkg.tar.zst)
-- [macOS `.pkg`](../../releases/download/rolling/LocalWeb-macos-universal.pkg)
+- [macOS `.pkg`](../../releases/download/rolling/localweb-macos-universal.pkg)
 - [Windows `.zip`](../../releases/download/rolling/localweb-windows-x86_64.zip)
 
 These links always point to the latest successful `main` build for all four
@@ -97,7 +97,7 @@ platform service manager (systemd, launchd or Task Scheduler) is required.
 
 ### 1. Set up Local Web
 
-Open the desktop app and choose **Set up LocalWeb**, then **Trust
+Open the desktop app and choose **Set up Local Web**, then **Trust
 certificate**. The same workflow from a terminal is:
 
 ```bash
@@ -216,7 +216,7 @@ has PHP 8.5, `php -v` inside the project reports **8.4**. The same applies to
 
 `localweb setup` installs five shims in the Local Web data directory
 (`~/.local/share/localweb/bin` on Ubuntu, Arch/Omarchy and macOS,
-`%LOCALAPPDATA%\LocalWeb\data\bin` on Windows). It then publishes that
+`%LOCALAPPDATA%\Local Web\data\bin` on Windows). It then publishes that
 directory on your login `PATH`:
 
 - On Unix, it adds one delimited block to the startup file of your login shell
@@ -316,7 +316,7 @@ operations that currently remain terminal-only.
 
 | Task | Desktop app | Terminal |
 | --- | --- | --- |
-| Initial setup | **Set up LocalWeb** | `localweb setup` |
+| Initial setup | **Set up Local Web** | `localweb setup` |
 | Trust the HTTPS certificate | **Trust certificate** | `localweb ca install` |
 | Add a project | **Add project** | `localweb project add <path>` |
 | Read project details | **Details** | `localweb project info <name>` |
@@ -329,7 +329,7 @@ operations that currently remain terminal-only.
 | Repair setup | **Settings → Repair setup** | `localweb setup` |
 | Shell integration status/install/remove | **Settings → Shell integration** | `localweb integration ...` |
 | AI assistant configuration | **Settings → AI assistants** | `localweb-mcp` |
-| Stop Local Web | **Stop LocalWeb** | `localweb shutdown` |
+| Stop Local Web | **Stop Local Web** | `localweb shutdown` |
 | Start a project when Local Web starts | project form checkbox | `localweb project update <name> --autostart` |
 | Start Local Web at login | — | `localweb autostart enable\|disable` |
 | Diagnostics | — | `localweb doctor` |
@@ -338,7 +338,7 @@ Closing the desktop window keeps Local Web running in the system tray on
 Linux, macOS and Windows. Clicking the tray icon shows **Open** and **Quit
 desktop app**: **Open** restores the window, while **Quit desktop app**
 closes the desktop app only. The daemon and running projects keep working, so
-**Stop LocalWeb** remains the way to stop the managed environment; **Stop**
+**Stop Local Web** remains the way to stop the managed environment; **Stop**
 on a project affects that project. On a Linux desktop without a
 StatusNotifier watcher, closing the window exits normally instead of hiding
 an unreachable app.
@@ -475,7 +475,7 @@ MariaDB, MySQL and PostgreSQL snapshots are logical SQL dumps; SQLite
 snapshots use the online backup API. All payloads are Zstandard-compressed,
 checksummed and published atomically under the platform data directory
 (`~/.local/share/localweb/databases/snapshots/` on Ubuntu, Arch/Omarchy and
-macOS, `%LOCALAPPDATA%\LocalWeb\data\databases\snapshots\` on Windows).
+macOS, `%LOCALAPPDATA%\Local Web\data\databases\snapshots\` on Windows).
 
 Restore verifies the checksum, engine and major version before changing data,
 creates a safety snapshot first by default, and verifies the database after

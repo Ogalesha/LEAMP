@@ -1,4 +1,4 @@
-//! Defines shared `LocalWeb` models, validation, paths, and daemon protocol.
+//! Defines shared `Local Web` models, validation, paths, and daemon protocol.
 
 use chrono::{DateTime, Utc};
 use database::{CompressionFormat, DatabaseOperationResult, DatabaseSnapshot, SnapshotSelector};
@@ -58,7 +58,7 @@ pub enum LocalWebError {
     RuntimeNotInstalled(String),
     #[error("Service failed: {0}")]
     Service(String),
-    #[error("LocalWeb connection error: {0}")]
+    #[error("Local Web connection error: {0}")]
     Protocol(String),
 }
 
@@ -79,7 +79,7 @@ impl LocalWebError {
     }
 }
 
-/// Result type for `LocalWeb` operations.
+/// Result type for `Local Web` operations.
 pub type Result<T> = std::result::Result<T, LocalWebError>;
 
 /// Returns the effective POSIX user id of the current process.
@@ -90,7 +90,7 @@ pub fn current_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Per-user directories `LocalWeb` reads and writes.
+/// Per-user directories `Local Web` reads and writes.
 #[derive(Debug, Clone)]
 pub struct Paths {
     /// Project definitions and rendered configuration.
@@ -138,7 +138,18 @@ impl Paths {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .ok_or_else(|| LocalWebError::Config("LOCALAPPDATA is unset".into()))?;
-        let root = base.join("LocalWeb");
+        let root = base.join("Local Web");
+        // Move the pre-rename data root once. If the rename fails, keep using
+        // the old directory so an upgrade never appears to lose its projects.
+        let root = if root.exists() || !base.join("LocalWeb").exists() {
+            root
+        } else {
+            let legacy = base.join("LocalWeb");
+            match std::fs::rename(&legacy, &root) {
+                Ok(()) => root,
+                Err(_) => legacy,
+            }
+        };
         let runtime = std::env::var_os("LOCALWEB_RUNTIME_DIR")
             .map_or_else(|| std::env::temp_dir().join("localweb"), PathBuf::from);
         Ok(Self {
@@ -1083,7 +1094,7 @@ pub fn sanitize_name(input: &str) -> String {
 ///
 /// # Errors
 ///
-/// Returns an error when the name violates `LocalWeb`'s lowercase DNS-label rules.
+/// Returns an error when the name violates `Local Web`'s lowercase DNS-label rules.
 pub fn validate_name(name: &str) -> Result<()> {
     if name.is_empty()
         || name.len() > 63
@@ -1108,7 +1119,7 @@ pub fn validate_name(name: &str) -> Result<()> {
 
 /// Validates a fixed project port.
 ///
-/// Ports below 1024 require elevated privileges, so `LocalWeb` only accepts
+/// Ports below 1024 require elevated privileges, so `Local Web` only accepts
 /// unprivileged loopback ports.
 ///
 /// # Errors
@@ -1550,7 +1561,7 @@ pub struct ExecutionSpec {
 
 impl ExecutionSpec {
     /// Applies the same project directory, environment and runtime to every
-    /// command entry point. `LocalWeb`'s shims stay first on the project PATH.
+    /// command entry point. `Local Web`'s shims stay first on the project PATH.
     ///
     /// # Errors
     ///
@@ -1634,7 +1645,7 @@ pub struct ShellIntegrationStatus {
 }
 
 impl ShellIntegrationStatus {
-    /// Whether a new terminal will route project tools through `LocalWeb`.
+    /// Whether a new terminal will route project tools through `Local Web`.
     #[must_use]
     pub fn ready(&self) -> bool {
         self.shims_installed && self.shell_configured && self.path_active
@@ -1678,14 +1689,14 @@ pub struct Status {
     pub gateway_running: bool,
     /// Dedicated IPv4 loopback address selected for the gateway.
     ///
-    /// On Linux this is normally `127.0.0.2`, keeping `LocalWeb` independent
+    /// On Linux this is normally `127.0.0.2`, keeping `Local Web` independent
     /// from applications already listening on `127.0.0.1`.
     #[serde(default)]
     pub gateway_bind_address: Option<std::net::Ipv4Addr>,
     /// Planned or active loopback HTTPS port for the gateway.
     ///
     /// Port 443 is preferred on the dedicated address. A high port is selected
-    /// only when a standard binding is unavailable, so `LocalWeb` never stops
+    /// only when a standard binding is unavailable, so `Local Web` never stops
     /// or rewrites an unrelated service.
     #[serde(default)]
     pub gateway_https_port: Option<u16>,
@@ -1718,7 +1729,7 @@ pub struct ProjectStatus {
     /// Mailpit web UI URL when the project has mail enabled.
     #[serde(default)]
     pub mail_web_url: Option<String>,
-    /// Public HTTPS URL through the `LocalWeb` gateway, including a fallback
+    /// Public HTTPS URL through the `Local Web` gateway, including a fallback
     /// port when the standard HTTPS port belongs to another application.
     #[serde(default)]
     pub public_url: Option<String>,

@@ -21,7 +21,10 @@ pub const DAEMON_LABEL: &str = "dev.localweb.daemon";
 pub const GATEWAY_LABEL: &str = "dev.localweb.gateway";
 /// Scheduled task that runs the daemon on Windows.
 #[cfg(windows)]
-pub const DAEMON_TASK: &str = "LocalWeb Daemon";
+pub const DAEMON_TASK: &str = "Local Web Daemon";
+/// Scheduled task name used by releases before the product name was normalized.
+#[cfg(windows)]
+const LEGACY_DAEMON_TASK: &str = "LocalWeb Daemon";
 
 /// Resolves the installed daemon executable.
 ///
@@ -40,7 +43,7 @@ pub fn daemon_binary() -> Result<PathBuf> {
         .with_file_name(format!("localwebd{}", std::env::consts::EXE_SUFFIX));
     if !candidate.is_file() {
         return Err(LocalWebError::Service(format!(
-            "the LocalWeb daemon is missing at {}",
+            "the Local Web daemon is missing at {}",
             candidate.display()
         )));
     }
@@ -162,7 +165,7 @@ mod linux {
             fs::create_dir_all(&unit_dir)?;
             let daemon = daemon_binary()?;
             let unit = format!(
-                "[Unit]\nDescription=LocalWeb user daemon\nAfter=default.target\n\n[Service]\nType=simple\nExecStart={}\nRestart=on-failure\nNoNewPrivileges=yes\nPrivateTmp=yes\n\n[Install]\nWantedBy=default.target\n",
+                "[Unit]\nDescription=Local Web user daemon\nAfter=default.target\n\n[Service]\nType=simple\nExecStart={}\nRestart=on-failure\nNoNewPrivileges=yes\nPrivateTmp=yes\n\n[Install]\nWantedBy=default.target\n",
                 daemon.display()
             );
             atomic_write(&unit_dir.join(DAEMON_UNIT), unit.as_bytes(), 0o600)?;
@@ -177,7 +180,9 @@ mod linux {
 
 #[cfg(windows)]
 mod windows {
-    use super::{Command, DAEMON_TASK, LocalWebError, Paths, Result, daemon_binary};
+    use super::{
+        Command, DAEMON_TASK, LEGACY_DAEMON_TASK, LocalWebError, Paths, Result, daemon_binary,
+    };
     use std::process::Stdio;
 
     pub(super) fn restart_daemon() -> Result<()> {
@@ -233,7 +238,7 @@ mod windows {
         .await
         {
             return Err(LocalWebError::Service(format!(
-                "LocalWeb could not stop safely: {message}"
+                "Local Web could not stop safely: {message}"
             )));
         }
         // SAFETY: process is the still-owned, SID/executable-verified server.
@@ -251,7 +256,7 @@ mod windows {
         }
         // SAFETY: the handle remains owned until exit has been observed.
         if unsafe { WaitForSingleObject(process.as_raw_handle(), 5000) } != WAIT_OBJECT_0 {
-            return Err(LocalWebError::Service("LocalWeb did not stop".into()));
+            return Err(LocalWebError::Service("Local Web did not stop".into()));
         }
         Ok(())
     }
@@ -261,18 +266,31 @@ mod windows {
         let flag = if enable { "/ENABLE" } else { "/DISABLE" };
         run(
             &["/Change", "/TN", DAEMON_TASK, flag],
-            "schtasks could not change the LocalWeb daemon task",
+            "schtasks could not change the Local Web daemon task",
         )
     }
 
     pub(super) fn write_user_units(_paths: &Paths) -> Result<()> {
+        remove_legacy_task();
         ensure_task()?;
         // Match the Linux default: installed, but login autostart stays off
         // until `localweb autostart enable` is requested.
         run(
             &["/Change", "/TN", DAEMON_TASK, "/DISABLE"],
-            "schtasks could not disable the LocalWeb daemon task",
+            "schtasks could not disable the Local Web daemon task",
         )
+    }
+
+    fn remove_legacy_task() {
+        // Best effort: the task only exists after upgrading an older install.
+        let Ok(directory) = crate::platform::windows_system_directory() else {
+            return;
+        };
+        let _ = Command::new(directory.join("schtasks.exe"))
+            .args(["/Delete", "/TN", LEGACY_DAEMON_TASK, "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 
     fn ensure_task() -> Result<()> {
@@ -318,7 +336,7 @@ mod windows {
                 "/TR",
                 &launch,
             ],
-            "schtasks could not install the LocalWeb daemon task",
+            "schtasks could not install the Local Web daemon task",
         )
     }
 
@@ -359,13 +377,13 @@ mod macos {
             return run(
                 "/bin/launchctl",
                 &["bootstrap", &domain, &plist],
-                "launchctl could not bootstrap the LocalWeb daemon",
+                "launchctl could not bootstrap the Local Web daemon",
             );
         }
         run(
             "/bin/launchctl",
             &["kickstart", "-k", &target],
-            "launchctl could not restart the LocalWeb daemon",
+            "launchctl could not restart the Local Web daemon",
         )
     }
 
@@ -375,7 +393,7 @@ mod macos {
         run(
             "/bin/launchctl",
             &[action, &target],
-            &format!("launchctl could not {action} the LocalWeb daemon"),
+            &format!("launchctl could not {action} the Local Web daemon"),
         )
     }
 
@@ -384,7 +402,7 @@ mod macos {
         let gateway = daemon.with_file_name("localweb-gateway");
         if !gateway.is_file() {
             return Err(LocalWebError::Service(format!(
-                "the LocalWeb gateway is missing at {}",
+                "the Local Web gateway is missing at {}",
                 gateway.display()
             )));
         }
@@ -427,7 +445,7 @@ mod macos {
         let gateway = daemon_binary()?.with_file_name("localweb-gateway");
         if !gateway.is_file() {
             return Err(LocalWebError::Service(format!(
-                "the LocalWeb gateway is missing at {}",
+                "the Local Web gateway is missing at {}",
                 gateway.display()
             )));
         }

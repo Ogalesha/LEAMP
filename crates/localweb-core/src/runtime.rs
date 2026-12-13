@@ -1,4 +1,4 @@
-//! Resolves the private runtime payload inside a native `LocalWeb` package.
+//! Resolves the private runtime payload inside a native `Local Web` package.
 
 use crate::{LocalWebError, Result, validate_php_version};
 use serde::{Deserialize, Serialize};
@@ -53,7 +53,7 @@ impl RuntimeLayout {
         #[cfg(windows)]
         let default = std::env::var_os("ProgramFiles")
             .map_or_else(|| PathBuf::from(r"C:\Program Files"), PathBuf::from)
-            .join("LocalWeb/runtime");
+            .join("Local Web/runtime");
         #[cfg(not(windows))]
         let default = PathBuf::from(INSTALLED_RUNTIME_ROOT);
         Self::from_root(std::env::var_os("LOCALWEB_RUNTIME_ROOT").map_or(default, PathBuf::from))

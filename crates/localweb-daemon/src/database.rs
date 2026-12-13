@@ -4,7 +4,7 @@
 //! asynchronous lock. Blocking engine work executes on Tokio's blocking pool,
 //! so one long dump or restore never stalls the daemon or another project.
 //!
-//! Snapshots are stored under the `LocalWeb` data directory as
+//! Snapshots are stored under the `Local Web` data directory as
 //! `<project-id>/<snapshot-id>/metadata.json` plus a compressed payload. The
 //! directory is published with an atomic rename after the payload and its
 //! checksum are complete, so interrupted work never appears in listings.

@@ -1,4 +1,4 @@
-//! Transforms the exact `LocalWeb` block in `/etc/hosts`.
+//! Transforms the exact `Local Web` block in `/etc/hosts`.
 //!
 //! All functions preserve content outside the managed marker pair and reject malformed blocks.
 
@@ -11,10 +11,14 @@ use std::{
     path::Path,
 };
 
-/// Starts the LocalWeb-owned hosts section.
-pub const BEGIN: &str = "# BEGIN LOCALWEB - DO NOT EDIT";
-/// Ends the LocalWeb-owned hosts section.
-pub const END: &str = "# END LOCALWEB";
+/// Starts the Local Web-owned hosts section.
+pub const BEGIN: &str = "# BEGIN LOCAL WEB - DO NOT EDIT";
+/// Ends the Local Web-owned hosts section.
+pub const END: &str = "# END LOCAL WEB";
+/// Marker written by releases before the product name was normalized.
+const LEGACY_BEGIN: &str = "# BEGIN LOCALWEB - DO NOT EDIT";
+/// Closing marker written by releases before the product name was normalized.
+const LEGACY_END: &str = "# END LOCALWEB";
 
 /// Stable gateway address used to isolate Linux from services on `127.0.0.1`.
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -26,9 +30,9 @@ pub const DEFAULT_GATEWAY_ADDRESS: Ipv4Addr = Ipv4Addr::LOCALHOST;
 /// Strict payload accepted by the privileged helper when synchronizing hosts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostsSync {
-    /// Loopback address owned by the `LocalWeb` gateway.
+    /// Loopback address owned by the `Local Web` gateway.
     pub address: Ipv4Addr,
-    /// Exact project hostnames that `LocalWeb` manages.
+    /// Exact project hostnames that `Local Web` manages.
     pub domains: Vec<String>,
 }
 
@@ -42,7 +46,7 @@ pub struct HostsSyncLock {
 }
 
 impl HostsSyncLock {
-    /// Acquires the per-user lock, waiting for another `LocalWeb` process.
+    /// Acquires the per-user lock, waiting for another `Local Web` process.
     ///
     /// # Errors
     ///
@@ -89,11 +93,11 @@ fn open_lock(path: &Path) -> Result<File> {
 /// Replaces the managed hosts section with exact loopback mappings.
 ///
 /// Hostnames are validated, deduplicated, sorted, and mapped only to `127.0.0.1`.
-/// Every line outside the `LocalWeb` block is preserved.
+/// Every line outside the `Local Web` block is preserved.
 ///
 /// # Errors
 ///
-/// Returns an error for invalid hostnames or malformed `LocalWeb` marker pairs.
+/// Returns an error for invalid hostnames or malformed `Local Web` marker pairs.
 pub fn transform_hosts(existing: &str, domains: &[String]) -> Result<String> {
     transform_hosts_at(existing, Ipv4Addr::LOCALHOST, domains)
 }
@@ -103,11 +107,11 @@ pub fn transform_hosts(existing: &str, domains: &[String]) -> Result<String> {
 /// # Errors
 ///
 /// Returns an error for a non-loopback address, invalid hostnames, or malformed
-/// `LocalWeb` marker pairs.
+/// `Local Web` marker pairs.
 pub fn transform_hosts_at(existing: &str, address: Ipv4Addr, domains: &[String]) -> Result<String> {
     if !address.is_loopback() {
         return Err(LocalWebError::Config(format!(
-            "LocalWeb host mappings require an IPv4 loopback address, got {address}"
+            "Local Web host mappings require an IPv4 loopback address, got {address}"
         )));
     }
     let mut names = BTreeSet::new();
@@ -139,33 +143,33 @@ pub fn remove_managed_block(existing: &str) -> Result<String> {
     let mut in_block = false;
     let mut seen_block = false;
     for line in existing.lines() {
-        if line == BEGIN {
-            if in_block || seen_block {
+        if !in_block && (line == BEGIN || line == LEGACY_BEGIN) {
+            if seen_block {
                 return Err(LocalWebError::Config(
-                    "multiple LocalWeb hosts blocks".into(),
+                    "multiple Local Web hosts blocks".into(),
                 ));
             }
             in_block = true;
             seen_block = true;
             continue;
         }
-        if line == END {
-            if !in_block {
-                return Err(LocalWebError::Config(
-                    "unmatched LocalWeb hosts block end".into(),
-                ));
-            }
+        if in_block && (line == END || line == LEGACY_END) {
             in_block = false;
             continue;
         }
         if !in_block {
+            if line == END || line == LEGACY_END {
+                return Err(LocalWebError::Config(
+                    "unmatched Local Web hosts block end".into(),
+                ));
+            }
             output.push_str(line);
             output.push('\n');
         }
     }
     if in_block {
         return Err(LocalWebError::Config(
-            "unterminated LocalWeb hosts block".into(),
+            "unterminated Local Web hosts block".into(),
         ));
     }
     Ok(output)
@@ -176,16 +180,28 @@ mod tests {
     use super::*;
     #[test]
     fn preserves_other_lines_and_replaces_only_managed_block() {
-        let original = "127.0.0.1 localhost\n# custom\n1.2.3.4 public.dev\n# BEGIN LOCALWEB - DO NOT EDIT\n127.0.0.1 old.dev\n# END LOCALWEB\n::1 localhost\n";
+        let original = "127.0.0.1 localhost\n# custom\n1.2.3.4 public.dev\n# BEGIN LOCAL WEB - DO NOT EDIT\n127.0.0.1 old.dev\n# END LOCAL WEB\n::1 localhost\n";
         let result = transform_hosts(original, &["new.dev".into(), "second.test".into()]).unwrap();
         assert!(result.contains("1.2.3.4 public.dev\n"));
         assert!(result.contains("::1 localhost\n"));
         assert!(!result.contains("old.dev"));
         assert!(result.contains("127.0.0.1 new.dev\n"));
+        assert!(result.contains(BEGIN));
+        assert!(!result.contains(LEGACY_BEGIN));
         assert_eq!(
             transform_hosts(&result, &["new.dev".into(), "second.test".into()]).unwrap(),
             result
         );
+    }
+
+    #[test]
+    fn replaces_a_legacy_managed_block_without_touching_other_lines() {
+        let original = "127.0.0.1 localhost\n# BEGIN LOCALWEB - DO NOT EDIT\n127.0.0.1 old.dev\n# END LOCALWEB\n::1 localhost\n";
+        let result = transform_hosts(original, &["new.dev".into()]).unwrap();
+        assert!(result.contains("127.0.0.1 localhost\n::1 localhost\n"));
+        assert!(!result.contains("old.dev"));
+        assert!(result.contains(BEGIN));
+        assert!(!result.contains(LEGACY_BEGIN));
     }
     #[test]
     fn rejects_injection_and_malformed_blocks() {
@@ -207,7 +223,7 @@ mod tests {
 
     #[test]
     fn removes_only_the_managed_block() {
-        let original = "127.0.0.1 localhost\n# BEGIN LOCALWEB - DO NOT EDIT\n127.0.0.1 demo.dev\n# END LOCALWEB\n::1 localhost\n";
+        let original = "127.0.0.1 localhost\n# BEGIN LOCAL WEB - DO NOT EDIT\n127.0.0.1 demo.dev\n# END LOCAL WEB\n::1 localhost\n";
         assert_eq!(
             remove_managed_block(original).unwrap(),
             "127.0.0.1 localhost\n::1 localhost\n"

@@ -334,9 +334,9 @@ impl Services<'_> {
                         .map_err(|error| {
                             LocalWebError::RuntimeNotInstalled(format!(
                                 "Project \"{}\" uses Redis, but PHP {} cannot load the phpredis extension ({error}). \
-                                 Install the PHP redis extension (bundled with LocalWeb on Ubuntu and Arch), \
+                                 Install the PHP redis extension (bundled with Local Web on Ubuntu and Arch), \
                                  or run `composer require predis/predis` and set `REDIS_CLIENT=predis` in .env. \
-                                 Redis itself is available: LocalWeb starts a dedicated server when the project cache is Redis.",
+                                 Redis itself is available: Local Web starts a dedicated server when the project cache is Redis.",
                                 project.name, project.php,
                             ))
                         })?;
@@ -391,9 +391,9 @@ impl Services<'_> {
         }
     }
 
-    /// Returns the LocalWeb-owned SQLite file for a project.
+    /// Returns the Local Web-owned SQLite file for a project.
     ///
-    /// The file lives under `LocalWeb`'s data directory so project source
+    /// The file lives under `Local Web`'s data directory so project source
     /// directories are never polluted; an empty file is a valid SQLite
     /// database and most frameworks accept it as-is.
     #[must_use]
@@ -1129,7 +1129,7 @@ impl Services<'_> {
             }
         }
         Err(LocalWebError::Service(
-            "no free LocalWeb mail port is available".into(),
+            "no free Local Web mail port is available".into(),
         ))
     }
 
@@ -1373,7 +1373,7 @@ impl Services<'_> {
             }
         }
         Err(LocalWebError::Service(
-            "no free LocalWeb Redis port is available".into(),
+            "no free Local Web Redis port is available".into(),
         ))
     }
 

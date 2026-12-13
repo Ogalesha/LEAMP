@@ -17,8 +17,14 @@ VERSION = r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)"
 PACKAGES = (
     (rf"localweb_{VERSION}_amd64\.deb", "localweb-ubuntu-amd64.deb", "Ubuntu 26.04"),
     (rf"localweb-{VERSION}-\d+-x86_64\.pkg\.tar\.zst", "localweb-arch-x86_64.pkg.tar.zst", "Arch / Omarchy"),
-    (rf"LocalWeb-{VERSION}\.pkg", "LocalWeb-macos-universal.pkg", "macOS 12+"),
+    (rf"localweb-{VERSION}-macos-universal\.pkg", "localweb-macos-universal.pkg", "macOS 12+"),
     (rf"localweb-{VERSION}-windows-x86_64\.zip", "localweb-windows-x86_64.zip", "Windows 10/11"),
+)
+# Assets published before the product name was normalized; keep recognizing
+# them so a publication removes them instead of leaving stale downloads.
+LEGACY_PATTERNS = (
+    rf"LocalWeb-{VERSION}\.pkg",
+    rf"LocalWeb-macos-universal\.pkg",
 )
 CURRENT_ASSETS = {alias for _, alias, _ in PACKAGES} | {"SHA256SUMS"}
 REQUIRED_CHECKS = (".github/workflows/native-builds.yml", ".github/workflows/macos-smoke.yml")
@@ -205,7 +211,8 @@ def prepare(source, destination, repository, sha, run_id):
 
 
 def obsolete_asset(name):
-    return name not in CURRENT_ASSETS and any(re.fullmatch(pattern, name) for pattern, _, _ in PACKAGES)
+    patterns = [pattern for pattern, _, _ in PACKAGES] + list(LEGACY_PATTERNS)
+    return name not in CURRENT_ASSETS and any(re.fullmatch(pattern, name) for pattern in patterns)
 
 
 JOURNAL = "localweb-publication.json"
@@ -284,7 +291,7 @@ def publish(destination, notes_path, repository, sha):
         if "release not found" not in result.stderr.lower() and "404" not in result.stderr:
             raise RuntimeError(result.stderr)
         gh("release", "create", "rolling", "--repo", repository, "--prerelease", "--latest=false", "--target", sha,
-           "--title", "LocalWeb — latest verified build", "--notes", "Preparing the first verified build.")
+           "--title", "Local Web — latest verified build", "--notes", "Preparing the first verified build.")
     recover_publication(repository, release_state(repository))
     release = release_state(repository)
     notes = notes_path.read_text()

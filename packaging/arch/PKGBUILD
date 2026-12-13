@@ -1,10 +1,10 @@
-# Maintainer: LocalWeb <maintainers@localweb.invalid>
-# LocalWeb on Arch Linux (and Arch-based systems such as Omarchy).
+# Maintainer: Local Web <maintainers@localweb.invalid>
+# Local Web on Arch Linux (and Arch-based systems such as Omarchy).
 # Status: definition only — the first Arch-host build and acceptance run
 # are still pending. Confirm the makedepends names on a current Arch
 # host before that build; adjust them here if the archive moved on.
 pkgname=localweb
-pkgver=0.1.3
+pkgver=0.1.6
 pkgrel=1
 pkgdesc="Native local web development environment (self-contained stack)"
 arch=('x86_64')
@@ -42,7 +42,7 @@ package() {
   cp -a packaging/runtime-root "$pkgdir/usr/lib/localweb/runtime"
   install -m 0644 packaging/systemd/localwebd.service "$pkgdir/usr/lib/systemd/user/localwebd.service"
   install -m 0644 packaging/polkit/io.localweb.helper.policy "$pkgdir/usr/share/polkit-1/actions/io.localweb.helper.policy"
-  install -m 0644 packaging/desktop/io.localweb.LocalWeb.desktop "$pkgdir/usr/share/applications/io.localweb.LocalWeb.desktop"
+  install -m 0644 packaging/desktop/io.localweb.localweb.desktop "$pkgdir/usr/share/applications/io.localweb.localweb.desktop"
   sh scripts/install-hicolor-icons.sh assets/brand "$pkgdir/usr/share/icons/hicolor"
   install -m 0644 README.md ARCHITECTURE.md SECURITY.md "$pkgdir/usr/share/doc/localweb/"
 }

@@ -1,4 +1,4 @@
-//! Creates and preserves the private `LocalWeb` certificate authority.
+//! Creates and preserves the private `Local Web` certificate authority.
 
 use crate::{LocalWebError, Paths, Result, atomic_write, validate_domain};
 use rcgen::{
@@ -45,7 +45,7 @@ pub struct CaPaths {
 }
 
 impl CaPaths {
-    /// Creates certificate paths below `LocalWeb`'s private data directory.
+    /// Creates certificate paths below `Local Web`'s private data directory.
     #[must_use]
     pub fn new(paths: &Paths) -> Self {
         let base = paths.data.join("certs");
@@ -242,7 +242,7 @@ fn leaf_matches(pem: &[u8], key: &[u8], ca: &[u8], domain: &str) -> bool {
 
 fn ca_name() -> DistinguishedName {
     let mut name = DistinguishedName::new();
-    name.push(DnType::CommonName, "LocalWeb Development CA");
+    name.push(DnType::CommonName, crate::platform::CA_COMMON_NAME);
     name
 }
 

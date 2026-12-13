@@ -1,4 +1,4 @@
-//! Design tokens, typography and `egui` style for `LocalWeb`.
+//! Design tokens, typography and `egui` style for `Local Web`.
 //!
 //! The visual language is flat, minimal and square: no corner rounding, no
 //! shadows, hairline borders and a single blue accent drawn from the brand
@@ -78,8 +78,8 @@ pub const DANGER_SOFT: Color32 = Color32::from_rgb(254, 236, 234);
 pub const BORDER: Color32 = Color32::from_rgb(125, 147, 170);
 /// Stronger hairline for hovered structure.
 pub const BORDER_STRONG: Color32 = Color32::from_rgb(82, 106, 130);
-/// Inactive status marks.
-pub const STATUS_OFF: Color32 = Color32::from_rgb(125, 143, 163);
+/// Inactive status marks, dark enough for a 3:1 mark on recessed planes.
+pub const STATUS_OFF: Color32 = Color32::from_rgb(110, 128, 148);
 
 /// Cards and banners are square.
 pub const RADIUS_CARD: u8 = 0;
@@ -87,6 +87,21 @@ pub const RADIUS_CARD: u8 = 0;
 pub const RADIUS_CONTROL: u8 = 0;
 /// Width of the navigation rail.
 pub const RAIL_WIDTH: f32 = 236.0;
+
+/// Maximum width of the centered working column on wide windows.
+pub const CONTENT_MAX_WIDTH: f32 = 1160.0;
+/// Fixed label column in the two-column project form grids.
+pub const FORM_LABEL_WIDTH: f32 = 160.0;
+/// Horizontal gap between form grid columns.
+pub const FORM_GRID_SPACING: f32 = 22.0;
+/// Horizontal inset between the window edge and the working column.
+pub const PAGE_MARGIN_X: i8 = 30;
+/// Vertical inset between the window edge and the working column.
+pub const PAGE_MARGIN_Y: i8 = 26;
+/// Shared width for confirmation and database modals.
+pub const MODAL_WIDTH: f32 = 520.0;
+/// Optical size for icons inside controls, chips and inline notes.
+pub const ICON_SIZE: f32 = 16.0;
 
 /// Standard visual height for controls.
 pub const CONTROL_HEIGHT: f32 = 38.0;
@@ -257,6 +272,8 @@ mod tests {
         assert!(contrast(BORDER_STRONG, SURFACE) >= 3.0);
         assert!(contrast(FOCUS, CANVAS) >= 3.0);
         assert!(contrast(NAV_MUTED, NAV) >= 3.0);
+        assert!(contrast(STATUS_OFF, SURFACE) >= 3.0);
+        assert!(contrast(STATUS_OFF, SURFACE_MUTED) >= 3.0);
     }
 }
 

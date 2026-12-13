@@ -35,9 +35,10 @@ use theme::{
 use tray::{Tray, TrayCommand};
 use widgets::{
     CalloutKind, Pill, PillKind, callout, card_frame, check_row, empty_card, focus_ring,
-    form_label, icon_button, icon_tile, medium, multi_line_field, page_header, rail_item,
-    raised_frame, recovery_chip, recovery_chip_with_note, section_heading, service_chip,
-    single_line_field, state_chip, state_chip_with_note, status_mark, strong, truncate_middle,
+    form_label, grid_form_label, icon_button, icon_tile, medium, multi_line_field, page_header,
+    rail_item, raised_frame, recovery_chip, recovery_chip_with_note, section_heading, service_chip,
+    single_line_field, state_chip, state_chip_width, state_chip_with_note, status_mark, strong,
+    truncate_middle, truncate_middle_to_width,
 };
 
 #[global_allocator]
@@ -66,6 +67,19 @@ const DAEMON_DATABASE_TIMEOUT: Duration = Duration::from_hours(6);
 /// restoration time is not capped by a fixed startup budget.
 const STARTUP_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Project name column in the wide ledger.
+const LEDGER_NAME_WIDTH: f32 = 140.0;
+/// Domain and source path column in the wide ledger.
+const LEDGER_DOMAIN_WIDTH: f32 = 150.0;
+/// Database and cache column in the wide ledger.
+const LEDGER_SERVICES_WIDTH: f32 = 108.0;
+/// Minimum project state column in the wide ledger.
+const LEDGER_STATE_MIN_WIDTH: f32 = 88.0;
+/// Horizontal gap between ledger columns.
+const LEDGER_GAP: f32 = 10.0;
+/// Space reserved for every lifecycle and edit action in a running row.
+const LEDGER_ACTIONS_WIDTH: f32 = 400.0;
+
 fn main() -> eframe::Result {
     let placement = Paths::discover()
         .ok()
@@ -85,7 +99,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "LocalWeb",
+        "Local Web",
         options,
         Box::new(move |context| Ok(Box::new(LocalWebApp::new(context, placement.is_none())))),
     )
@@ -1120,7 +1134,7 @@ impl LocalWebApp {
                     brand::app_icon(ui, self.brand_texture.as_ref(), 30.0);
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("LocalWeb")
+                        RichText::new("Local Web")
                             .size(BANNER_TITLE_SIZE)
                             .family(strong_family())
                             .color(Color32::WHITE),
@@ -1254,24 +1268,44 @@ impl LocalWebApp {
             });
     }
 
-    fn daemon_action(&mut self, ui: &mut egui::Ui) {
+    fn daemon_pill(&self) -> (&'static str, Icon, PillKind) {
         let lang = self.lang;
         if self.daemon_online() {
             let stopping = self.daemon == DaemonState::Stopping;
-            let response = Pill::new(
+            (
                 if stopping {
                     lang.op_stopping()
                 } else {
                     lang.stop_localweb()
                 },
+                Icon::Stop,
                 PillKind::Danger,
             )
-            .icon(Icon::Stop)
-            .min_width(158.0)
-            .height(theme::COMMAND_HEIGHT)
-            .enabled(self.requests.foreground_pending() == 0 && !stopping)
-            .show(ui)
-            .on_hover_text(lang.stop_hint());
+        } else {
+            match self.daemon {
+                DaemonState::SettingUp => (lang.op_setup(), Icon::Settings, PillKind::Primary),
+                DaemonState::Starting => (lang.op_starting(), Icon::Play, PillKind::Primary),
+                DaemonState::Stopping => (lang.op_stopping(), Icon::Stop, PillKind::Primary),
+                _ if self.setup_complete() => {
+                    (lang.start_localweb(), Icon::Play, PillKind::Primary)
+                }
+                _ => (lang.configure_localweb(), Icon::Settings, PillKind::Primary),
+            }
+        }
+    }
+
+    fn daemon_action(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let (label, icon, kind) = self.daemon_pill();
+        if self.daemon_online() {
+            let stopping = self.daemon == DaemonState::Stopping;
+            let response = Pill::new(label, kind)
+                .icon(icon)
+                .min_width(158.0)
+                .height(theme::COMMAND_HEIGHT)
+                .enabled(self.requests.foreground_pending() == 0 && !stopping)
+                .show(ui)
+                .on_hover_text(lang.stop_hint());
             if response.clicked() {
                 if self.projects.iter().any(|project| project.running) {
                     self.stop_confirmation = true;
@@ -1280,14 +1314,7 @@ impl LocalWebApp {
                 }
             }
         } else {
-            let (label, icon) = match self.daemon {
-                DaemonState::SettingUp => (lang.op_setup(), Icon::Settings),
-                DaemonState::Starting => (lang.op_starting(), Icon::Play),
-                DaemonState::Stopping => (lang.op_stopping(), Icon::Stop),
-                _ if self.setup_complete() => (lang.start_localweb(), Icon::Play),
-                _ => (lang.configure_localweb(), Icon::Settings),
-            };
-            let response = Pill::new(label, PillKind::Primary)
+            let response = Pill::new(label, kind)
                 .icon(icon)
                 .min_width(158.0)
                 .height(theme::COMMAND_HEIGHT)
@@ -1428,6 +1455,10 @@ impl LocalWebApp {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the environment band keeps state, copy and action together"
+    )]
     fn environment_overview(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
         let state = match self.daemon {
@@ -1483,43 +1514,77 @@ impl LocalWebApp {
         raised_frame()
             .inner_margin(egui::Margin::symmetric(24, 20))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icon_tile(ui, mark_icon, mark_bg, mark_text, 52.0);
-                    ui.add_space(4.0);
-                    let has_action = !self.daemon_online() || ca_installable;
-                    let right_width = if has_action { 190.0 } else { 0.0 };
-                    let text_width = (ui.available_width() - right_width).max(200.0);
-                    ui.allocate_ui(Vec2::new(text_width, 0.0), |ui| {
-                        ui.set_min_width(text_width);
+                let has_daemon_action = !self.daemon_online();
+                let has_ca_action = self.daemon_online() && ca_installable;
+                let action_width = if has_daemon_action {
+                    let (label, icon, kind) = self.daemon_pill();
+                    Pill::new(label, kind)
+                        .icon(icon)
+                        .min_width(158.0)
+                        .measure(ui)
+                } else if has_ca_action {
+                    Pill::new(lang.install_ca(), PillKind::Primary)
+                        .icon(Icon::Download)
+                        .measure(ui)
+                } else {
+                    0.0
+                };
+                let available = ui.available_width();
+                let text_needed = available - 52.0 - 4.0 - 20.0 - action_width;
+                let stacked = action_width > 0.0 && text_needed < 240.0;
+                if stacked {
+                    ui.horizontal(|ui| {
+                        icon_tile(ui, mark_icon, mark_bg, mark_text, 52.0);
+                        ui.add_space(4.0);
                         ui.vertical(|ui| {
-                            ui.label(strong(title).size(BANNER_TITLE_SIZE).color(INK));
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(body).size(BODY_SIZE).color(INK_MUTED),
-                                )
-                                .wrap(),
-                            );
+                            banner_copy(ui, title, body, available - 76.0);
                         });
                     });
-                    if !self.daemon_online() {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            self.daemon_action(ui);
+                    ui.add_space(10.0);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.banner_action(ui, has_daemon_action, has_ca_action, lang);
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        icon_tile(ui, mark_icon, mark_bg, mark_text, 52.0);
+                        ui.add_space(4.0);
+                        let text_width = (ui.available_width() - action_width - 10.0).max(160.0);
+                        ui.allocate_ui(Vec2::new(text_width, 0.0), |ui| {
+                            ui.set_min_width(text_width);
+                            banner_copy(ui, title, body, text_width);
                         });
-                    } else if ca_installable {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if Pill::new(lang.install_ca(), PillKind::Primary)
-                                .icon(Icon::Download)
-                                .height(36.0)
-                                .enabled(self.requests.foreground_pending() == 0)
-                                .show(ui)
-                                .clicked()
-                            {
-                                self.install_ca();
-                            }
-                        });
-                    }
-                });
+                        if action_width > 0.0 {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    self.banner_action(ui, has_daemon_action, has_ca_action, lang);
+                                },
+                            );
+                        }
+                    });
+                }
             });
+    }
+
+    fn banner_action(
+        &mut self,
+        ui: &mut egui::Ui,
+        has_daemon_action: bool,
+        has_ca_action: bool,
+        lang: Lang,
+    ) {
+        if has_daemon_action {
+            self.daemon_action(ui);
+        } else if has_ca_action
+            && Pill::new(lang.install_ca(), PillKind::Primary)
+                .icon(Icon::Download)
+                .height(36.0)
+                .enabled(self.requests.foreground_pending() == 0)
+                .show(ui)
+                .clicked()
+        {
+            self.install_ca();
+        }
     }
 
     #[expect(
@@ -1579,13 +1644,24 @@ impl LocalWebApp {
                             .color(INK_MUTED),
                     );
                     ui.horizontal(|ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                        let (rect, _) = ui.allocate_exact_size(
+                            Vec2::splat(theme::ICON_SIZE),
+                            egui::Sense::hover(),
+                        );
                         icons::paint(ui.painter(), rect, Icon::Search, INK_MUTED);
+                        let clear_width = if self.project_search.is_empty() {
+                            0.0
+                        } else {
+                            Pill::new(lang.clear_search(), PillKind::Ghost)
+                                .height(36.0)
+                                .measure(ui)
+                                + ui.spacing().item_spacing.x
+                        };
+                        let field_width = (ui.available_width() - clear_width).max(120.0);
                         ui.add(
                             egui::TextEdit::singleline(&mut self.project_search)
                                 .frame(egui::Frame::NONE)
-                                .desired_width(ui.available_width().min(320.0) - 60.0)
+                                .desired_width(field_width)
                                 .hint_text(lang.search_hint()),
                         )
                         .labelled_by(label.id);
@@ -1667,7 +1743,7 @@ impl LocalWebApp {
         brand::logo(ui, self.logo_texture.as_ref(), 168.0);
         ui.add_space(8.0);
         ui.label(
-            RichText::new(format!("LocalWeb {}", env!("CARGO_PKG_VERSION")))
+            RichText::new(format!("Local Web {}", env!("CARGO_PKG_VERSION")))
                 .size(SMALL_SIZE)
                 .color(INK_MUTED),
         );
@@ -1720,7 +1796,7 @@ impl LocalWebApp {
                     .corner_radius(RADIUS_CONTROL)
                     .inner_margin(egui::Margin::symmetric(14, 12))
                     .show(ui, |ui| {
-                        ui.set_min_width((ui.available_width() - 28.0).max(260.0));
+                        ui.set_min_width(ui.available_width());
                         ui.label(
                             RichText::new(mcp_configuration())
                                 .monospace()
@@ -2037,12 +2113,26 @@ impl LocalWebApp {
     )]
     fn project_ledger(&mut self, ui: &mut egui::Ui, items: &[ProjectStatus]) {
         let lang = self.lang;
-        if ui.available_width() >= 940.0 {
+        let state_width = state_chip_width(
+            ui,
+            &[
+                lang.badge_active(),
+                lang.badge_stopped(),
+                lang.badge_recovery(),
+            ],
+        )
+        .max(LEDGER_STATE_MIN_WIDTH);
+        let required_width = LEDGER_NAME_WIDTH
+            + LEDGER_DOMAIN_WIDTH
+            + LEDGER_SERVICES_WIDTH
+            + state_width
+            + LEDGER_GAP * 4.0
+            + LEDGER_ACTIONS_WIDTH;
+        if ui.available_width() >= required_width {
             card_frame()
                 .inner_margin(egui::Margin::same(0))
                 .show(ui, |ui| {
-                    ui.set_min_width(900.0);
-                    ledger_header(ui, lang);
+                    ledger_header(ui, lang, state_width);
                     for (index, item) in items.iter().enumerate() {
                         if index > 0 {
                             let (line, _) = ui.allocate_exact_size(
@@ -2051,7 +2141,7 @@ impl LocalWebApp {
                             );
                             ui.painter().rect_filled(line, 0, BORDER);
                         }
-                        self.project_row_wide(ui, item);
+                        self.project_row_wide(ui, item, state_width);
                         if self.details.as_deref() == Some(&item.project.name) {
                             egui::Frame::NONE
                                 .inner_margin(egui::Margin {
@@ -2073,7 +2163,7 @@ impl LocalWebApp {
                 }
                 let hover_id = ui.id().with(("project-card", &item.project.name));
                 let previous: bool = ui.data(|data| data.get_temp(hover_id).unwrap_or(false));
-                let tint = ui.ctx().animate_bool_with_time(hover_id, previous, 0.15);
+                let tint = ui.ctx().animate_bool_with_time(hover_id, previous, 0.12);
                 let fill = SURFACE.lerp_to_gamma(SURFACE_HOVER, tint);
                 let transition = self
                     .project_transition
@@ -2113,11 +2203,16 @@ impl LocalWebApp {
                         });
                         ui.add_space(2.0);
                         let domain = item.public_url.as_deref().unwrap_or(&item.project.hostname);
+                        let domain_text = truncate_middle_to_width(
+                            ui,
+                            domain,
+                            &egui::FontId::new(LABEL_SIZE, medium_family()),
+                            ACCENT_TEXT,
+                            ui.available_width(),
+                        );
                         ui.add(
                             egui::Label::new(
-                                medium(truncate_middle(domain, 56))
-                                    .size(LABEL_SIZE)
-                                    .color(ACCENT_TEXT),
+                                medium(domain_text).size(LABEL_SIZE).color(ACCENT_TEXT),
                             )
                             .truncate(),
                         )
@@ -2133,8 +2228,15 @@ impl LocalWebApp {
                             .color(INK_MUTED),
                         );
                         let path = item.project.path.display().to_string();
+                        let path_text = truncate_middle_to_width(
+                            ui,
+                            &path,
+                            &egui::FontId::new(MONO_SIZE, egui::FontFamily::Monospace),
+                            INK_MUTED,
+                            ui.available_width(),
+                        );
                         ui.label(
-                            RichText::new(truncate_middle(&path, 56))
+                            RichText::new(path_text)
                                 .size(MONO_SIZE)
                                 .color(INK_MUTED)
                                 .monospace(),
@@ -2165,7 +2267,7 @@ impl LocalWebApp {
         clippy::too_many_lines,
         reason = "wide row keeps its column layout in one place"
     )]
-    fn project_row_wide(&mut self, ui: &mut egui::Ui, item: &ProjectStatus) {
+    fn project_row_wide(&mut self, ui: &mut egui::Ui, item: &ProjectStatus, state_width: f32) {
         let lang = self.lang;
         let hover_id = ui.id().with(("project-row", &item.project.name));
         let previous: bool = ui.data(|data| data.get_temp(hover_id).unwrap_or(false));
@@ -2184,14 +2286,21 @@ impl LocalWebApp {
             .fill(fill)
             .inner_margin(egui::Margin::symmetric(16, 12))
             .show(ui, |ui| {
-                ui.set_min_width(840.0);
                 ui.horizontal(|ui| {
                     ui.allocate_ui_with_layout(
-                        Vec2::new(140.0, 42.0),
+                        Vec2::new(LEDGER_NAME_WIDTH, 44.0),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.set_min_width(140.0);
-                            ui.label(strong(&item.project.name).color(INK));
+                            ui.set_width(LEDGER_NAME_WIDTH);
+                            let name = truncate_middle_to_width(
+                                ui,
+                                &item.project.name,
+                                &egui::FontId::new(BODY_SIZE, strong_family()),
+                                INK,
+                                LEDGER_NAME_WIDTH,
+                            );
+                            ui.add(egui::Label::new(strong(name).color(INK)).truncate())
+                                .on_hover_text(&item.project.name);
                             ui.label(
                                 RichText::new(format!(
                                     "PHP {} · {}",
@@ -2204,25 +2313,37 @@ impl LocalWebApp {
                         },
                     );
                     ui.allocate_ui_with_layout(
-                        Vec2::new(150.0, 42.0),
+                        Vec2::new(LEDGER_DOMAIN_WIDTH, 44.0),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.set_min_width(150.0);
+                            ui.set_width(LEDGER_DOMAIN_WIDTH);
                             let domain =
                                 item.public_url.as_deref().unwrap_or(&item.project.hostname);
+                            let domain_text = truncate_middle_to_width(
+                                ui,
+                                domain,
+                                &egui::FontId::new(LABEL_SIZE, medium_family()),
+                                ACCENT_TEXT,
+                                LEDGER_DOMAIN_WIDTH,
+                            );
                             ui.add(
                                 egui::Label::new(
-                                    medium(truncate_middle(domain, 24))
-                                        .size(LABEL_SIZE)
-                                        .color(ACCENT_TEXT),
+                                    medium(domain_text).size(LABEL_SIZE).color(ACCENT_TEXT),
                                 )
                                 .truncate(),
                             )
                             .on_hover_text(domain);
                             let path = item.project.path.display().to_string();
+                            let path_text = truncate_middle_to_width(
+                                ui,
+                                &path,
+                                &egui::FontId::new(MONO_SIZE, egui::FontFamily::Monospace),
+                                INK_MUTED,
+                                LEDGER_DOMAIN_WIDTH,
+                            );
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(truncate_middle(&path, 18))
+                                    RichText::new(path_text)
                                         .size(MONO_SIZE)
                                         .color(INK_MUTED)
                                         .monospace(),
@@ -2233,21 +2354,34 @@ impl LocalWebApp {
                         },
                     );
                     ui.allocate_ui_with_layout(
-                        Vec2::new(108.0, 42.0),
+                        Vec2::new(LEDGER_SERVICES_WIDTH, 44.0),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.set_min_width(108.0);
+                            ui.set_width(LEDGER_SERVICES_WIDTH);
                             ui.label(
                                 medium(lang.database_name(item.project.database)).size(LABEL_SIZE),
                             );
-                            ui.label(RichText::new(cache).size(SMALL_SIZE).color(INK_MUTED));
+                            let cache_text = truncate_middle_to_width(
+                                ui,
+                                &cache,
+                                &egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+                                INK_MUTED,
+                                LEDGER_SERVICES_WIDTH,
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(cache_text).size(SMALL_SIZE).color(INK_MUTED),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&cache);
                         },
                     );
                     ui.allocate_ui_with_layout(
-                        Vec2::new(88.0, 42.0),
+                        Vec2::new(state_width, 44.0),
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
-                            ui.set_min_width(88.0);
+                            ui.set_width(state_width);
                             let transition = self
                                 .project_transition
                                 .as_ref()
@@ -2643,7 +2777,7 @@ impl LocalWebApp {
                 .corner_radius(RADIUS_CONTROL)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
-                    ui.set_min_width((ui.available_width() - 24.0).max(240.0));
+                    ui.set_min_width(ui.available_width());
                     ui.add(
                         egui::TextEdit::multiline(&mut dotenv)
                             .font(egui::TextStyle::Monospace)
@@ -2752,16 +2886,14 @@ impl LocalWebApp {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let label = form_label(ui, lang.database_snapshot_name());
-            let width = (ui.available_width() - 330.0).clamp(150.0, 320.0);
-            single_line_field(ui, &mut self.database_name, width, "before-update")
-                .labelled_by(label.id);
-            if Pill::new(lang.database_create_snapshot(), PillKind::Primary)
+            let create = Pill::new(lang.database_create_snapshot(), PillKind::Primary)
                 .icon(Icon::Plus)
                 .height(36.0)
-                .enabled(enabled)
-                .show(ui)
-                .clicked()
-            {
+                .enabled(enabled);
+            let width = (ui.available_width() - create.measure(ui) - 10.0).clamp(150.0, 360.0);
+            single_line_field(ui, &mut self.database_name, width, "before-update")
+                .labelled_by(label.id);
+            if create.show(ui).clicked() {
                 let name = self.database_name.trim();
                 let requested = (!name.is_empty()).then(|| name.to_owned());
                 self.database_name.clear();
@@ -2779,7 +2911,7 @@ impl LocalWebApp {
         ui.horizontal(|ui| {
             if Pill::new(lang.database_refresh(), PillKind::Ghost)
                 .icon(Icon::Refresh)
-                .height(32.0)
+                .height(theme::COMPACT_CONTROL_HEIGHT)
                 .enabled(enabled && !loading)
                 .show(ui)
                 .clicked()
@@ -2788,7 +2920,7 @@ impl LocalWebApp {
             }
             if Pill::new(lang.database_export(), PillKind::Secondary)
                 .icon(Icon::Download)
-                .height(32.0)
+                .height(theme::COMPACT_CONTROL_HEIGHT)
                 .enabled(enabled)
                 .show(ui)
                 .clicked()
@@ -2802,7 +2934,7 @@ impl LocalWebApp {
             }
             if Pill::new(lang.database_import(), PillKind::Secondary)
                 .icon(Icon::Folder)
-                .height(32.0)
+                .height(theme::COMPACT_CONTROL_HEIGHT)
                 .enabled(enabled)
                 .show(ui)
                 .clicked()
@@ -2817,7 +2949,7 @@ impl LocalWebApp {
             }
             if Pill::new(lang.database_cleanup(), PillKind::GhostDanger)
                 .icon(Icon::Trash)
-                .height(32.0)
+                .height(theme::COMPACT_CONTROL_HEIGHT)
                 .enabled(enabled && !self.database_snapshots.is_empty())
                 .show(ui)
                 .clicked()
@@ -2916,7 +3048,7 @@ impl LocalWebApp {
                     );
                     ui.horizontal(|ui| {
                         if Pill::new(lang.database_restore(), PillKind::Secondary)
-                            .height(30.0)
+                            .height(theme::COMPACT_CONTROL_HEIGHT)
                             .enabled(enabled)
                             .show(ui)
                             .clicked()
@@ -2930,7 +3062,7 @@ impl LocalWebApp {
                         }
                         if Pill::new(lang.action_delete(), PillKind::GhostDanger)
                             .icon(Icon::Trash)
-                            .height(30.0)
+                            .height(theme::COMPACT_CONTROL_HEIGHT)
                             .enabled(enabled)
                             .show(ui)
                             .clicked()
@@ -2965,7 +3097,7 @@ impl LocalWebApp {
             } => {
                 let modal =
                     egui::Modal::new(egui::Id::new("database_export")).show(context, |ui| {
-                        ui.set_min_width(520.0);
+                        ui.set_width(theme::MODAL_WIDTH);
                         ui.label(strong(lang.database_export_title()).size(SECTION_TITLE_SIZE));
                         ui.add_space(4.0);
                         ui.add(
@@ -2976,29 +3108,16 @@ impl LocalWebApp {
                         );
                         ui.add_space(12.0);
                         let label = form_label(ui, lang.database_path());
-                        single_line_field(
-                            ui,
-                            &mut path,
-                            (ui.available_width() - 16.0).max(320.0),
-                            "",
-                        )
-                        .labelled_by(label.id);
+                        single_line_field(ui, &mut path, ui.available_width().max(120.0), "")
+                            .labelled_by(label.id);
                         ui.add_space(6.0);
-                        ui.checkbox(&mut force, lang.database_replace_existing());
+                        let _ = check_row(ui, &mut force, lang.database_replace_existing());
                         if let Some(error) = &self.database_dialog_error {
                             ui.add_space(8.0);
                             ui.label(RichText::new(error).size(SMALL_SIZE).color(DANGER));
                         }
                         ui.add_space(14.0);
-                        ui.horizontal(|ui| {
-                            if Pill::new(lang.cancel(), PillKind::Ghost)
-                                .height(36.0)
-                                .show(ui)
-                                .clicked()
-                            {
-                                self.database_dialog = None;
-                                self.database_dialog_error = None;
-                            }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if Pill::new(lang.database_export(), PillKind::Primary)
                                 .icon(Icon::Download)
                                 .height(36.0)
@@ -3023,6 +3142,14 @@ impl LocalWebApp {
                                     );
                                 }
                             }
+                            if Pill::new(lang.cancel(), PillKind::Ghost)
+                                .height(36.0)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.database_dialog = None;
+                                self.database_dialog_error = None;
+                            }
                         });
                     });
                 if modal.should_close() && !busy {
@@ -3045,7 +3172,7 @@ impl LocalWebApp {
             } => {
                 let modal =
                     egui::Modal::new(egui::Id::new("database_import")).show(context, |ui| {
-                        ui.set_min_width(560.0);
+                        ui.set_width(theme::MODAL_WIDTH);
                         ui.label(strong(lang.database_import_title()).size(SECTION_TITLE_SIZE));
                         ui.add_space(4.0);
                         ui.add(
@@ -3056,30 +3183,17 @@ impl LocalWebApp {
                         );
                         ui.add_space(12.0);
                         let label = form_label(ui, lang.database_path());
-                        single_line_field(
-                            ui,
-                            &mut path,
-                            (ui.available_width() - 16.0).max(340.0),
-                            "",
-                        )
-                        .labelled_by(label.id);
+                        single_line_field(ui, &mut path, ui.available_width().max(120.0), "")
+                            .labelled_by(label.id);
                         ui.add_space(6.0);
-                        ui.checkbox(&mut no_drop, lang.database_keep_existing());
-                        ui.checkbox(&mut safety, lang.database_safety_first());
+                        let _ = check_row(ui, &mut no_drop, lang.database_keep_existing());
+                        let _ = check_row(ui, &mut safety, lang.database_safety_first());
                         if let Some(error) = &self.database_dialog_error {
                             ui.add_space(8.0);
                             ui.label(RichText::new(error).size(SMALL_SIZE).color(DANGER));
                         }
                         ui.add_space(14.0);
-                        ui.horizontal(|ui| {
-                            if Pill::new(lang.cancel(), PillKind::Ghost)
-                                .height(36.0)
-                                .show(ui)
-                                .clicked()
-                            {
-                                self.database_dialog = None;
-                                self.database_dialog_error = None;
-                            }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if Pill::new(lang.database_import(), PillKind::Danger)
                                 .icon(Icon::Warning)
                                 .height(36.0)
@@ -3105,6 +3219,14 @@ impl LocalWebApp {
                                         },
                                     );
                                 }
+                            }
+                            if Pill::new(lang.cancel(), PillKind::Ghost)
+                                .height(36.0)
+                                .show(ui)
+                                .clicked()
+                            {
+                                self.database_dialog = None;
+                                self.database_dialog_error = None;
                             }
                         });
                     });
@@ -3135,7 +3257,7 @@ impl LocalWebApp {
         let lang = self.lang;
         let busy = self.requests.foreground_pending() > 0;
         let modal = egui::Modal::new(egui::Id::new("database_confirm")).show(context, |ui| {
-            ui.set_min_width(500.0);
+            ui.set_width(theme::MODAL_WIDTH);
             match &confirm {
                 DatabaseConfirm::Restore {
                     project,
@@ -3152,7 +3274,7 @@ impl LocalWebApp {
                         .wrap(),
                     );
                     ui.add_space(10.0);
-                    ui.checkbox(&mut self.database_safety, lang.database_safety_first());
+                    let _ = check_row(ui, &mut self.database_safety, lang.database_safety_first());
                     if !self.database_safety {
                         ui.add(
                             egui::Label::new(
@@ -3164,14 +3286,7 @@ impl LocalWebApp {
                         );
                     }
                     ui.add_space(14.0);
-                    ui.horizontal(|ui| {
-                        if Pill::new(lang.cancel(), PillKind::Ghost)
-                            .height(36.0)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.database_confirm = None;
-                        }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if Pill::new(lang.database_restore(), PillKind::Danger)
                             .icon(Icon::Warning)
                             .height(36.0)
@@ -3190,6 +3305,13 @@ impl LocalWebApp {
                                 },
                             );
                         }
+                        if Pill::new(lang.cancel(), PillKind::Ghost)
+                            .height(36.0)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.database_confirm = None;
+                        }
                     });
                 }
                 DatabaseConfirm::Delete {
@@ -3207,14 +3329,7 @@ impl LocalWebApp {
                         .wrap(),
                     );
                     ui.add_space(14.0);
-                    ui.horizontal(|ui| {
-                        if Pill::new(lang.cancel(), PillKind::Ghost)
-                            .height(36.0)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.database_confirm = None;
-                        }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if Pill::new(lang.action_delete(), PillKind::Danger)
                             .icon(Icon::Trash)
                             .height(36.0)
@@ -3232,6 +3347,13 @@ impl LocalWebApp {
                                 },
                             );
                         }
+                        if Pill::new(lang.cancel(), PillKind::Ghost)
+                            .height(36.0)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.database_confirm = None;
+                        }
                     });
                 }
                 DatabaseConfirm::Cleanup { project } => {
@@ -3244,14 +3366,7 @@ impl LocalWebApp {
                         .wrap(),
                     );
                     ui.add_space(14.0);
-                    ui.horizontal(|ui| {
-                        if Pill::new(lang.cancel(), PillKind::Ghost)
-                            .height(36.0)
-                            .show(ui)
-                            .clicked()
-                        {
-                            self.database_confirm = None;
-                        }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if Pill::new(lang.database_cleanup(), PillKind::Danger)
                             .icon(Icon::Trash)
                             .height(36.0)
@@ -3267,6 +3382,13 @@ impl LocalWebApp {
                                     confirm: true,
                                 },
                             );
+                        }
+                        if Pill::new(lang.cancel(), PillKind::Ghost)
+                            .height(36.0)
+                            .show(ui)
+                            .clicked()
+                        {
+                            self.database_confirm = None;
                         }
                     });
                 }
@@ -3336,34 +3458,36 @@ impl LocalWebApp {
             ui.add_space(8.0);
         }
         ui.horizontal(|ui| {
-            if Pill::new(lang.cancel(), PillKind::Ghost)
-                .height(theme::COMMAND_HEIGHT)
-                .show(ui)
-                .clicked()
-            {
-                self.form = AddProjectForm::default();
-                self.edit_project = None;
-                self.queued_add = None;
-                self.view = View::Projects;
-            }
-            submit = Pill::new(
-                if editing {
-                    lang.save_changes()
-                } else {
-                    lang.create_project()
-                },
-                PillKind::Primary,
-            )
-            .icon(Icon::Check)
-            .height(theme::COMMAND_HEIGHT)
-            .min_width(150.0)
-            .enabled(self.requests.foreground_pending() == 0)
-            .show(ui)
-            .clicked();
             if self.requests.foreground_pending() > 0 {
                 ui.spinner();
                 ui.label(RichText::new(lang.operation_busy()).color(INK_MUTED));
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                submit = Pill::new(
+                    if editing {
+                        lang.save_changes()
+                    } else {
+                        lang.create_project()
+                    },
+                    PillKind::Primary,
+                )
+                .icon(Icon::Check)
+                .height(theme::COMMAND_HEIGHT)
+                .min_width(150.0)
+                .enabled(self.requests.foreground_pending() == 0)
+                .show(ui)
+                .clicked();
+                if Pill::new(lang.cancel(), PillKind::Ghost)
+                    .height(theme::COMMAND_HEIGHT)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.form = AddProjectForm::default();
+                    self.edit_project = None;
+                    self.queued_add = None;
+                    self.view = View::Projects;
+                }
+            });
         });
         if submit {
             match self.form.to_request(lang) {
@@ -3412,10 +3536,11 @@ impl LocalWebApp {
     fn project_source_form(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
         let editing = self.edit_project.is_some();
-        let card_width = (ui.available_width() - 40.0).max(300.0);
         card_frame().show(ui, |ui| {
-            ui.set_min_width(card_width);
-            let field_width = (ui.available_width() - 290.0).clamp(180.0, 380.0);
+            ui.set_min_width(ui.available_width());
+            let field_width =
+                (ui.available_width() - theme::FORM_LABEL_WIDTH - theme::FORM_GRID_SPACING)
+                    .clamp(180.0, 560.0);
             section_heading(ui, lang.source_title(), lang.source_body());
             if editing {
                 ui.add_space(6.0);
@@ -3431,11 +3556,11 @@ impl LocalWebApp {
             ui.add_space(12.0);
             egui::Grid::new("add_project_form")
                 .num_columns(2)
-                .spacing([22.0, 13.0])
+                .spacing([theme::FORM_GRID_SPACING, 13.0])
                 .min_col_width(138.0)
                 .show(ui, |ui| {
                     if editing {
-                        let label = form_label(ui, lang.path_label());
+                        let label = grid_form_label(ui, lang.path_label());
                         let path = self.form.path.clone();
                         ui.add(
                             egui::Label::new(
@@ -3450,14 +3575,14 @@ impl LocalWebApp {
                         .on_hover_text(path);
                         ui.end_row();
 
-                        let label = form_label(ui, lang.name_label());
+                        let label = grid_form_label(ui, lang.name_label());
                         ui.add(egui::Label::new(
                             medium(&self.form.name).size(LABEL_SIZE).color(INK),
                         ))
                         .labelled_by(label.id);
                         ui.end_row();
 
-                        let label = form_label(ui, lang.host_label());
+                        let label = grid_form_label(ui, lang.host_label());
                         ui.add(egui::Label::new(
                             medium(&self.form.hostname)
                                 .size(LABEL_SIZE)
@@ -3466,12 +3591,14 @@ impl LocalWebApp {
                         .labelled_by(label.id);
                         ui.end_row();
                     } else {
-                        let label = form_label(ui, lang.path_label());
+                        let label = grid_form_label(ui, lang.path_label());
                         ui.horizontal(|ui| {
+                            let browse = Pill::new(lang.browse(), PillKind::Secondary).height(36.0);
+                            let path_width = (field_width - browse.measure(ui) - 10.0).max(120.0);
                             let response = single_line_field(
                                 ui,
                                 &mut self.form.path,
-                                field_width,
+                                path_width,
                                 "~/Code/my-project",
                             )
                             .labelled_by(label.id);
@@ -3484,11 +3611,7 @@ impl LocalWebApp {
                             if response.changed() {
                                 self.form.error = None;
                             }
-                            if Pill::new(lang.browse(), PillKind::Secondary)
-                                .height(36.0)
-                                .show(ui)
-                                .clicked()
-                            {
+                            if browse.show(ui).clicked() {
                                 self.picker = Some(DirectoryPicker::new(&self.form.path));
                             }
                         });
@@ -3503,23 +3626,23 @@ impl LocalWebApp {
                             ui.end_row();
                         }
 
-                        let label = form_label(ui, lang.name_label());
+                        let label = grid_form_label(ui, lang.name_label());
                         single_line_field(ui, &mut self.form.name, field_width, "")
                             .labelled_by(label.id);
                         ui.end_row();
 
-                        let label = form_label(ui, lang.host_label());
+                        let label = grid_form_label(ui, lang.host_label());
                         single_line_field(ui, &mut self.form.hostname, field_width, "")
                             .labelled_by(label.id);
                         ui.end_row();
                     }
 
-                    let label = form_label(ui, lang.docroot_label());
+                    let label = grid_form_label(ui, lang.docroot_label());
                     single_line_field(ui, &mut self.form.document_root, field_width, "")
                         .labelled_by(label.id);
                     ui.end_row();
 
-                    let label = form_label(ui, lang.profile_label());
+                    let label = grid_form_label(ui, lang.profile_label());
                     egui::ComboBox::from_id_salt("profile")
                         .width(field_width)
                         .selected_text(lang.profile_name(self.form.profile))
@@ -3548,22 +3671,23 @@ impl LocalWebApp {
 
     fn project_services_form(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
-        let card_width = (ui.available_width() - 40.0).max(300.0);
         card_frame().show(ui, |ui| {
-            ui.set_min_width(card_width);
-            let field_width = (ui.available_width() - 290.0).clamp(180.0, 380.0);
+            ui.set_min_width(ui.available_width());
+            let field_width =
+                (ui.available_width() - theme::FORM_LABEL_WIDTH - theme::FORM_GRID_SPACING)
+                    .clamp(180.0, 560.0);
             section_heading(ui, lang.services_title(), lang.services_body());
             ui.add_space(12.0);
             egui::Grid::new("add_project_services")
                 .num_columns(2)
-                .spacing([22.0, 13.0])
+                .spacing([theme::FORM_GRID_SPACING, 13.0])
                 .min_col_width(138.0)
                 .show(ui, |ui| {
                     self.basic_service_fields(ui, field_width);
                     self.supervisor_fields(ui, field_width);
                     self.cron_fields(ui, field_width);
 
-                    let label = form_label(ui, lang.autostart_label());
+                    let label = grid_form_label(ui, lang.autostart_label());
                     check_row(ui, &mut self.form.autostart, lang.autostart_check())
                         .labelled_by(label.id);
                     ui.end_row();
@@ -3573,7 +3697,7 @@ impl LocalWebApp {
 
     fn basic_service_fields(&mut self, ui: &mut egui::Ui, field_width: f32) {
         let lang = self.lang;
-        let label = form_label(ui, lang.web_server_label());
+        let label = grid_form_label(ui, lang.web_server_label());
         egui::ComboBox::from_id_salt("web_server")
             .width(field_width)
             .selected_text(web_label(self.form.web_server))
@@ -3585,7 +3709,7 @@ impl LocalWebApp {
             .labelled_by(label.id);
         ui.end_row();
 
-        let label = form_label(ui, "PHP");
+        let label = grid_form_label(ui, "PHP");
         egui::ComboBox::from_id_salt("php_version")
             .width(field_width)
             .selected_text(format!("PHP {}", self.form.php))
@@ -3608,7 +3732,7 @@ impl LocalWebApp {
             .labelled_by(label.id);
         ui.end_row();
 
-        let label = form_label(ui, "Node.js");
+        let label = grid_form_label(ui, "Node.js");
         egui::ComboBox::from_id_salt("node_version")
             .width(field_width)
             .selected_text(format!("Node.js {}", self.form.node))
@@ -3621,7 +3745,7 @@ impl LocalWebApp {
             .labelled_by(label.id);
         ui.end_row();
 
-        let label = form_label(ui, lang.database_label());
+        let label = grid_form_label(ui, lang.database_label());
         egui::ComboBox::from_id_salt("database")
             .width(field_width)
             .selected_text(lang.database_name(self.form.database))
@@ -3636,7 +3760,7 @@ impl LocalWebApp {
             .labelled_by(label.id);
         ui.end_row();
 
-        let label = form_label(ui, lang.cache_label());
+        let label = grid_form_label(ui, lang.cache_label());
         egui::ComboBox::from_id_salt("cache")
             .width(field_width)
             .selected_text(lang.cache_name(self.form.cache))
@@ -3648,14 +3772,14 @@ impl LocalWebApp {
             .labelled_by(label.id);
         ui.end_row();
 
-        let _ = form_label(ui, lang.mail_title());
+        let _ = grid_form_label(ui, lang.mail_title());
         let _ = check_row(ui, &mut self.form.mail, lang.mail_check());
         ui.end_row();
     }
 
     fn supervisor_fields(&mut self, ui: &mut egui::Ui, field_width: f32) {
         let lang = self.lang;
-        let _ = form_label(ui, lang.supervisor_title());
+        let _ = grid_form_label(ui, lang.supervisor_title());
         let _ = check_row(ui, &mut self.form.supervisor, lang.supervisor_check());
         ui.end_row();
         if !self.form.supervisor {
@@ -3663,7 +3787,7 @@ impl LocalWebApp {
         }
 
         if self.form.has_worker_preset() {
-            let _ = form_label(ui, lang.supervisor_preset_label());
+            let _ = grid_form_label(ui, lang.supervisor_preset_label());
             ui.vertical(|ui| {
                 service_chip(
                     ui,
@@ -3691,7 +3815,7 @@ impl LocalWebApp {
 
     fn custom_supervisor_fields(&mut self, ui: &mut egui::Ui, field_width: f32) {
         let lang = self.lang;
-        let label = form_label(ui, lang.supervisor_executable());
+        let label = grid_form_label(ui, lang.supervisor_executable());
         let response = single_line_field(
             ui,
             &mut self.form.supervisor_command,
@@ -3713,7 +3837,7 @@ impl LocalWebApp {
             ui.end_row();
         }
 
-        let label = form_label(ui, lang.supervisor_args());
+        let label = grid_form_label(ui, lang.supervisor_args());
         ui.vertical(|ui| {
             multi_line_field(
                 ui,
@@ -3734,13 +3858,13 @@ impl LocalWebApp {
 
     fn cron_fields(&mut self, ui: &mut egui::Ui, field_width: f32) {
         let lang = self.lang;
-        let _ = form_label(ui, lang.cron_title());
+        let _ = grid_form_label(ui, lang.cron_title());
         let _ = check_row(ui, &mut self.form.cron, lang.cron_check());
         ui.end_row();
         if !self.form.cron {
             return;
         }
-        let label = form_label(ui, lang.cron_lines());
+        let label = grid_form_label(ui, lang.cron_lines());
         ui.vertical(|ui| {
             multi_line_field(
                 ui,
@@ -3787,18 +3911,14 @@ impl LocalWebApp {
             return;
         };
         let modal = egui::Modal::new(egui::Id::new("remove_project")).show(context, |ui| {
+            ui.set_width(theme::MODAL_WIDTH);
             ui.label(strong(lang.delete_title()).size(SECTION_TITLE_SIZE));
             ui.add_space(4.0);
-            ui.label(RichText::new(lang.delete_body(&name)).color(INK_MUTED));
+            ui.add(
+                egui::Label::new(RichText::new(lang.delete_body(&name)).color(INK_MUTED)).wrap(),
+            );
             ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                if Pill::new(lang.cancel(), PillKind::Ghost)
-                    .height(36.0)
-                    .show(ui)
-                    .clicked()
-                {
-                    self.remove_confirmation = None;
-                }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if Pill::new(lang.delete_confirm(), PillKind::Danger)
                     .icon(Icon::Trash)
                     .height(36.0)
@@ -3810,6 +3930,13 @@ impl LocalWebApp {
                         Action::RemoveProject,
                         Request::ProjectRemove { name: name.clone() },
                     );
+                }
+                if Pill::new(lang.cancel(), PillKind::Ghost)
+                    .height(36.0)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.remove_confirmation = None;
                 }
             });
         });
@@ -3825,18 +3952,17 @@ impl LocalWebApp {
         let lang = self.lang;
         let modal =
             egui::Modal::new(egui::Id::new("remove_shell_integration")).show(context, |ui| {
+                ui.set_width(theme::MODAL_WIDTH);
                 ui.label(strong(lang.settings_shell_remove_title()).size(SECTION_TITLE_SIZE));
                 ui.add_space(4.0);
-                ui.label(RichText::new(lang.settings_shell_remove_body()).color(INK_MUTED));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(lang.settings_shell_remove_body()).color(INK_MUTED),
+                    )
+                    .wrap(),
+                );
                 ui.add_space(14.0);
-                ui.horizontal(|ui| {
-                    if Pill::new(lang.cancel(), PillKind::Ghost)
-                        .height(36.0)
-                        .show(ui)
-                        .clicked()
-                    {
-                        self.shell_remove_confirmation = false;
-                    }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if Pill::new(lang.settings_shell_remove(), PillKind::Danger)
                         .icon(Icon::Trash)
                         .height(36.0)
@@ -3846,6 +3972,13 @@ impl LocalWebApp {
                     {
                         self.shell_remove_confirmation = false;
                         self.remove_shell_integration();
+                    }
+                    if Pill::new(lang.cancel(), PillKind::Ghost)
+                        .height(36.0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        self.shell_remove_confirmation = false;
                     }
                 });
             });
@@ -3860,18 +3993,12 @@ impl LocalWebApp {
         }
         let lang = self.lang;
         let modal = egui::Modal::new(egui::Id::new("stop_localweb")).show(context, |ui| {
+            ui.set_width(theme::MODAL_WIDTH);
             ui.label(strong(lang.stop_localweb()).size(SECTION_TITLE_SIZE));
             ui.add_space(4.0);
-            ui.label(RichText::new(lang.stop_hint()).color(INK_MUTED));
+            ui.add(egui::Label::new(RichText::new(lang.stop_hint()).color(INK_MUTED)).wrap());
             ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                if Pill::new(lang.cancel(), PillKind::Ghost)
-                    .height(36.0)
-                    .show(ui)
-                    .clicked()
-                {
-                    self.stop_confirmation = false;
-                }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if Pill::new(lang.stop_localweb(), PillKind::Danger)
                     .icon(Icon::Stop)
                     .height(36.0)
@@ -3881,6 +4008,13 @@ impl LocalWebApp {
                 {
                     self.stop_confirmation = false;
                     self.begin_stop();
+                }
+                if Pill::new(lang.cancel(), PillKind::Ghost)
+                    .height(36.0)
+                    .show(ui)
+                    .clicked()
+                {
+                    self.stop_confirmation = false;
                 }
             });
         });
@@ -3958,7 +4092,7 @@ impl LocalWebApp {
             maximized: maximized.unwrap_or(false),
         };
         if let Err(error) = placement.save(&paths.config) {
-            eprintln!("could not save the LocalWeb window position: {error}");
+            eprintln!("could not save the Local Web window position: {error}");
         }
     }
 }
@@ -4026,7 +4160,10 @@ impl eframe::App for LocalWebApp {
             .frame(
                 egui::Frame::NONE
                     .fill(CANVAS)
-                    .inner_margin(egui::Margin::symmetric(30, 26)),
+                    .inner_margin(egui::Margin::symmetric(
+                        theme::PAGE_MARGIN_X,
+                        theme::PAGE_MARGIN_Y,
+                    )),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
@@ -4034,12 +4171,12 @@ impl eframe::App for LocalWebApp {
                     .show(ui, |ui| {
                         ui.scope(|ui| {
                             ui.multiply_opacity(fade);
-                            match self.view {
+                            content_column(ui, |ui| match self.view {
                                 View::Dashboard => self.dashboard(ui),
                                 View::Projects => self.projects(ui),
                                 View::AddProject | View::EditProject => self.project_form(ui),
                                 View::Settings => self.settings(ui),
-                            }
+                            });
                         });
                         ui.add_space(24.0);
                     });
@@ -4354,7 +4491,7 @@ impl DirectoryPicker {
         let mut request_close = false;
         let mut accept = false;
         let modal = egui::Modal::new(egui::Id::new("source_folder_picker")).show(context, |ui| {
-            ui.set_width(context.viewport_rect().width().min(760.0) - 40.0);
+            ui.set_width((context.viewport_rect().width() - 60.0).clamp(320.0, 760.0));
             ui.label(strong(lang.picker_title()).size(SECTION_TITLE_SIZE));
             ui.add_space(10.0);
             ui.horizontal_top(|ui| {
@@ -4598,7 +4735,7 @@ fn picker_row(
                 painter,
                 egui::Rect::from_center_size(
                     egui::pos2(rect.left() + 20.0, rect.center().y),
-                    Vec2::splat(15.0),
+                    Vec2::splat(theme::ICON_SIZE),
                 ),
                 icon,
                 if selected { ACCENT_TEXT } else { INK_MUTED },
@@ -4703,30 +4840,65 @@ impl Notice {
     }
 }
 
+fn banner_copy(ui: &mut egui::Ui, title: &str, body: &str, width: f32) {
+    ui.vertical(|ui| {
+        ui.set_max_width(width.max(120.0));
+        ui.add(egui::Label::new(strong(title).size(BANNER_TITLE_SIZE).color(INK)).wrap());
+        ui.add(egui::Label::new(RichText::new(body).size(BODY_SIZE).color(INK_MUTED)).wrap());
+    });
+}
+
 fn settings_label(ui: &mut egui::Ui, label: &str) {
-    ui.allocate_ui(Vec2::new(170.0, 20.0), |ui| {
+    ui.allocate_ui(Vec2::new(170.0, 0.0), |ui| {
+        ui.set_max_width(170.0);
         ui.label(RichText::new(label).size(SMALL_SIZE).color(INK_MUTED));
     });
 }
 
-fn ledger_header(ui: &mut egui::Ui, lang: Lang) {
+/// Centers and width-caps the working column on wide windows.
+fn content_column<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let width = ui.available_width().min(theme::CONTENT_MAX_WIDTH);
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), 0.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    add(ui)
+                },
+            )
+            .inner
+        },
+    )
+    .inner
+}
+
+fn ledger_header(ui: &mut egui::Ui, lang: Lang, state_width: f32) {
     egui::Frame::NONE
         .fill(SURFACE_MUTED)
         .corner_radius(RADIUS_CARD)
         .inner_margin(egui::Margin::symmetric(16, 9))
         .show(ui, |ui| {
-            ui.set_min_width(840.0);
             ui.horizontal(|ui| {
-                header_cell(ui, lang.col_project(), 140.0);
-                header_cell(ui, lang.col_domain(), 150.0);
-                header_cell(ui, lang.col_services(), 108.0);
-                header_cell(ui, lang.col_state(), 88.0);
+                header_cell(ui, lang.col_project(), LEDGER_NAME_WIDTH);
+                header_cell(ui, lang.col_domain(), LEDGER_DOMAIN_WIDTH);
+                header_cell(ui, lang.col_services(), LEDGER_SERVICES_WIDTH);
+                header_cell(ui, lang.col_state(), state_width);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(lang.col_actions())
-                            .size(SMALL_SIZE)
-                            .family(strong_family())
-                            .color(INK_MUTED),
+                    // A Label in a right-to-left layout anchors its galley to
+                    // the widget's right edge; left-align the text inside the
+                    // rect so it never paints past the ledger.
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(lang.col_actions())
+                                .size(SMALL_SIZE)
+                                .family(strong_family())
+                                .color(INK_MUTED),
+                        )
+                        .halign(egui::Align::LEFT),
                     );
                 });
             });
@@ -4734,16 +4906,24 @@ fn ledger_header(ui: &mut egui::Ui, lang: Lang) {
 }
 
 fn header_cell(ui: &mut egui::Ui, label: &str, width: f32) {
-    ui.allocate_ui(Vec2::new(width, 18.0), |ui| {
-        ui.set_min_width(width);
-        ui.label(
-            RichText::new(label)
-                .size(SMALL_SIZE)
-                .family(strong_family())
-                .color(INK_MUTED),
-        );
-    });
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, 18.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_width(width);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(label)
+                        .size(SMALL_SIZE)
+                        .family(strong_family())
+                        .color(INK_MUTED),
+                )
+                .wrap(),
+            );
+        },
+    );
 }
+
 fn child_directories(path: &Path) -> Result<Vec<PathBuf>, String> {
     let mut directories = fs::read_dir(path)
         .map_err(|error| error.to_string())?
@@ -4848,13 +5028,18 @@ fn transition_label(lang: Lang, transition: ProjectTransition) -> &'static str {
 }
 
 fn transition_status(ui: &mut egui::Ui, lang: Lang, transition: ProjectTransition) {
+    let label = transition_label(lang, transition);
+    let text = truncate_middle_to_width(
+        ui,
+        label,
+        &egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+        INK_MUTED,
+        (ui.available_width() - 26.0).max(40.0),
+    );
     ui.horizontal(|ui| {
         ui.spinner();
-        ui.label(
-            RichText::new(transition_label(lang, transition))
-                .size(SMALL_SIZE)
-                .color(INK_MUTED),
-        );
+        ui.add(egui::Label::new(RichText::new(text).size(SMALL_SIZE).color(INK_MUTED)).truncate())
+            .on_hover_text(label);
     });
 }
 
@@ -5608,34 +5793,52 @@ mod tests {
         fs::remove_dir_all(base).unwrap();
     }
 
+    fn render_view(
+        app: &mut LocalWebApp,
+        view: View,
+        width: f32,
+        height: f32,
+    ) -> (egui::Rect, egui::FullOutput) {
+        let ctx = egui::Context::default();
+        configure_style(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, height));
+        let output =
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    app.sidebar(ui);
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE.fill(CANVAS).inner_margin(
+                            egui::Margin::symmetric(theme::PAGE_MARGIN_X, theme::PAGE_MARGIN_Y),
+                        ))
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    content_column(ui, |ui| match view {
+                                        View::Dashboard => app.dashboard(ui),
+                                        View::Projects => app.projects(ui),
+                                        View::AddProject | View::EditProject => {
+                                            app.project_form(ui);
+                                        }
+                                        View::Settings => app.settings(ui),
+                                    });
+                                });
+                        });
+                },
+            );
+        (screen, output)
+    }
+
     fn render_minimum_view(
         app: &mut LocalWebApp,
         view: View,
         height: f32,
     ) -> (egui::Rect, egui::FullOutput) {
-        let ctx = egui::Context::default();
-        configure_style(&ctx);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(840.0, height));
-        let output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ui| {
-                app.sidebar(ui);
-                egui::CentralPanel::default().show(ui, |ui| {
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| match view {
-                            View::Dashboard => app.dashboard(ui),
-                            View::Projects => app.projects(ui),
-                            View::AddProject | View::EditProject => app.project_form(ui),
-                            View::Settings => app.settings(ui),
-                        });
-                });
-            },
-        );
-        (screen, output)
+        render_view(app, view, 840.0, height)
     }
 
     fn render_labels(app: &mut LocalWebApp, view: View, height: f32) -> Vec<String> {
@@ -5651,8 +5854,18 @@ mod tests {
     }
 
     fn assert_view_fits(app: &mut LocalWebApp, view: View, height: f32, required: &[&str]) {
+        assert_view_fits_at(app, view, 840.0, height, required);
+    }
+
+    fn assert_view_fits_at(
+        app: &mut LocalWebApp,
+        view: View,
+        width: f32,
+        height: f32,
+        required: &[&str],
+    ) {
         let form_path = app.form.path.clone();
-        let (screen, output) = render_minimum_view(app, view, height);
+        let (screen, output) = render_view(app, view, width, height);
         for label in required {
             let matches = output
                 .shapes
@@ -5698,7 +5911,7 @@ mod tests {
                 && text.galley.job.text == form_path;
             assert!(
                 source_field,
-                "text {:?} overflows the minimum window horizontally in {view:?}",
+                "text {:?} overflows the {width} px window horizontally in {view:?}: {rect:?}",
                 text.galley.job.text
             );
             assert!(
@@ -5714,6 +5927,56 @@ mod tests {
     }
 
     #[test]
+    fn content_column_caps_and_centers_the_working_area() {
+        let ctx = egui::Context::default();
+        configure_style(&ctx);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1920.0, 800.0));
+        let measured = std::cell::Cell::new(egui::Rect::NOTHING);
+        let _ =
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::Panel::left("test-rail")
+                        .exact_size(RAIL_WIDTH)
+                        .show(ui, |_| {});
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE.fill(CANVAS).inner_margin(
+                            egui::Margin::symmetric(theme::PAGE_MARGIN_X, theme::PAGE_MARGIN_Y),
+                        ))
+                        .show(ui, |ui| {
+                            content_column(ui, |ui| {
+                                let (rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 10.0),
+                                    egui::Sense::hover(),
+                                );
+                                measured.set(rect);
+                            });
+                        });
+                },
+            );
+        let rect = measured.get();
+        assert!(
+            (rect.width() - theme::CONTENT_MAX_WIDTH).abs() < 0.5,
+            "working column width was {}",
+            rect.width()
+        );
+        let margin_x = f32::from(theme::PAGE_MARGIN_X);
+        let inner_center = RAIL_WIDTH + margin_x + (1920.0 - RAIL_WIDTH - margin_x * 2.0) / 2.0;
+        assert!(
+            (rect.center().x - inner_center).abs() < 0.5,
+            "working column center was {} instead of {inner_center}",
+            rect.center().x
+        );
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one matrix covers every view, language and guardrail width"
+    )]
     fn primary_actions_fit_the_minimum_window_in_all_languages() {
         let path = test_source("layout");
         let form = AddProjectForm {
@@ -5813,6 +6076,51 @@ mod tests {
                     lang.repair_setup(),
                 ],
             );
+            for width in [1280.0, 1920.0] {
+                assert_view_fits_at(
+                    &mut app,
+                    View::Dashboard,
+                    width,
+                    800.0,
+                    &[lang.action_start(), stop],
+                );
+                assert_view_fits_at(
+                    &mut app,
+                    View::Projects,
+                    width,
+                    800.0,
+                    &[lang.action_start(), stop],
+                );
+                assert_view_fits_at(
+                    &mut app,
+                    View::AddProject,
+                    width,
+                    4000.0,
+                    &[lang.create_project(), lang.cancel()],
+                );
+                app.edit_project = Some(project.clone());
+                app.form = AddProjectForm::from_project(&project);
+                assert_view_fits_at(
+                    &mut app,
+                    View::EditProject,
+                    width,
+                    4000.0,
+                    &[lang.save_changes(), lang.cancel()],
+                );
+                app.edit_project = None;
+                app.form = AddProjectForm::default();
+                assert_view_fits_at(
+                    &mut app,
+                    View::Settings,
+                    width,
+                    4000.0,
+                    &[
+                        lang.maintenance_title(),
+                        lang.refresh(),
+                        lang.repair_setup(),
+                    ],
+                );
+            }
         }
         fs::remove_dir_all(path).unwrap();
     }

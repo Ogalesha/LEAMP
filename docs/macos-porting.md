@@ -11,7 +11,7 @@ macOS must keep the same guarantees the Linux packages already provide:
 
 - one privileged pass installs HTTPS trust and exact hostnames, and the same
   pass can be fully undone;
-- uninstall removes every system artifact LocalWeb created — launch jobs,
+- uninstall removes every system artifact Local Web created — launch jobs,
   trust anchor, `/etc/hosts` block, runtime directory — preserves per-user
   data until `localweb data purge` is run explicitly, and never touches
   project source directories;
@@ -22,7 +22,7 @@ macOS must keep the same guarantees the Linux packages already provide:
 
 | Area | macOS implementation |
 | --- | --- |
-| Trust store | `crates/localweb-core/src/platform.rs`: `TrustStore::Macos` installs with `security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain`, verifies by SHA-1 fingerprint (`openssl x509` + `security find-certificate -Z`), and removes with `security delete-certificate -c "LocalWeb Development CA"`. The trust copy lives at `/Library/Application Support/LocalWeb/`. |
+| Trust store | `crates/localweb-core/src/platform.rs`: `TrustStore::Macos` installs with `security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain`, verifies by SHA-1 fingerprint (`openssl x509` + `security find-certificate -Z`), and removes with `security delete-certificate -c "Local Web Development CA"`. The trust copy lives at `/Library/Application Support/Local Web/`. |
 | Privileges | `crates/localweb-core/src/privilege.rs`: one helper, two launchers. Linux keeps `pkexec`; macOS runs `osascript -e 'do shell script "…" with administrator privileges'`. Stdin becomes a mode-0600 temp file; the invoking uid and the user's runtime directory travel as `LOCALWEB_INVOKING_UID` and `LOCALWEB_RUNTIME_DIR`. CLI and MCP both call this module. |
 | Helper | `crates/localweb-helper`: accepts `LOCALWEB_INVOKING_UID` instead of `PKEXEC_UID` on macOS, resolves the home with `dscl`, guards the runtime directory under `$TMPDIR` instead of `/run/user`, writes the registry to `/usr/local/var/lib/localweb/users`, and routes CA work through `TrustStore`. `set-gateway-cap` is a no-op because capabilities do not exist on macOS. |
 | Service manager | `crates/localweb-daemon/src/backend.rs`: Linux keeps transient `systemd-run --user` units; macOS spawns daemon-owned children with pidfiles under `$TMPDIR/localweb/services`, logs under `~/.local/state/localweb/logs`, and a `/bin/sh` restart loop for workers. Arguments never pass through the shell for systemd-run; the macOS loop receives them as positional parameters (`"$@"`). |
@@ -31,8 +31,8 @@ macOS must keep the same guarantees the Linux packages already provide:
 | Runtime paths | `Paths::discover` uses `$TMPDIR/localweb` when `XDG_RUNTIME_DIR` is absent. The registry and uninstaller treat `/private/var/folders/...` as valid. |
 | Runtimes | No darwin bundle: `RuntimeLayout` probes Homebrew (`/opt/homebrew`, then `/usr/local`) for `php@X`/`php`, `node@X`/`node`, `nginx`, `httpd`, `mariadb`, `mysql`, `postgresql@14…17`, `redis`, `mailpit` and Composer's PHAR. nginx/Apache/MariaDB/MySQL/PostgreSQL configuration helpers expose the Homebrew `etc`/`share`/`lib` directories instead of the Linux runtime root. |
 | hosts and DNS | Same managed block in `crates/localweb-core/src/hosts.rs`; the uninstaller flushes `dscacheutil` and `mDNSResponder` after removal. |
-| Packaging | `packaging/macos/build-pkg.sh` builds a universal `dist/LocalWeb-<version>.pkg` on macOS with `pkgbuild`: CLI, `localwebd`, gateway, helper and MCP server under `/usr/local/libexec/localweb`, a `localweb` symlink, `localweb-uninstall`, and the GUI as `/Applications/LocalWeb.app` (Info.plist plus a generated `.icns` icon). The installer is unsigned. |
-| Uninstall | `packaging/macos/uninstall.sh` boots out both LaunchAgents/socket jobs, kills prefix processes, removes the hosts block, the CA, its trust copy, `/Applications/LocalWeb.app`, receipts and the DNS cache. Per-user data can be deleted explicitly with `localweb data purge`; project sources are never touched. |
+| Packaging | `packaging/macos/build-pkg.sh` builds a universal `dist/localweb-<version>-macos-universal.pkg` on macOS with `pkgbuild`: CLI, `localwebd`, gateway, helper and MCP server under `/usr/local/libexec/localweb`, a `localweb` symlink, `localweb-uninstall`, and the GUI as `/Applications/Local Web.app` (Info.plist plus a generated `.icns` icon). The installer is unsigned. |
+| Uninstall | `packaging/macos/uninstall.sh` boots out both LaunchAgents/socket jobs, kills prefix processes, removes the hosts block, the CA, its trust copy, `/Applications/Local Web.app`, receipts and the DNS cache. Per-user data can be deleted explicitly with `localweb data purge`; project sources are never touched. |
 | CI | `.github/workflows/macos-smoke.yml` runs `cargo check --workspace --all-targets` and the portable core/gui tests on `macos-latest`. The `macos-package` job in `native-builds.yml` lipo-links universal binaries, runs `scripts/macos-smoke.sh` (CLI, daemon socket, MCP status) and builds the `.pkg`, checking the payload contains the GUI. |
 
 ## First run on a MacBook
@@ -44,7 +44,7 @@ brew install php@8.5 nginx httpd mariadb mysql postgresql@17 redis mailpit node 
 # 2. Build and install the package.
 cargo build --release --workspace
 sh packaging/macos/build-pkg.sh
-sudo installer -pkg dist/LocalWeb-0.1.3.pkg -target /
+sudo installer -pkg dist/localweb-<version>-macos-universal.pkg -target /
 
 # 3. Per-user setup (each privileged step asks for an administrator password).
 localweb setup          # LaunchAgents, CA in ~/.local/share/localweb, path registry
@@ -93,13 +93,14 @@ The daemon and gateway logs live in `~/.local/state/localweb/logs/`
    `launchctl print gui/$UID/dev.localweb.gateway` fail; both plists are gone
    from `~/Library/LaunchAgents`.
 2. No process runs from `/usr/local/libexec/localweb`.
-3. `/etc/hosts` has no `# BEGIN LOCALWEB` block; DNS cache flushed.
-4. `security find-certificate -c "LocalWeb Development CA"` finds nothing in
+3. `/etc/hosts` has no `# BEGIN LOCAL WEB` block; DNS cache flushed.
+4. `security find-certificate -c "Local Web Development CA"` finds nothing in
    `/Library/Keychains/System.keychain`, and
-   `/Library/Application Support/LocalWeb` is gone.
+   `/Library/Application Support/Local Web` is gone.
 5. `/usr/local/libexec/localweb`, `/usr/local/var/lib/localweb`,
-   `/usr/local/var/log/localweb` and `/Applications/LocalWeb.app` are gone;
-   `pkgutil --pkg-info dev.localweb.pkg` reports "No receipt".
+   `/usr/local/var/log/localweb` and `/Applications/Local Web.app` are gone;
+   `pkgutil --pkg-info io.localweb.pkg` and
+   `pkgutil --pkg-info dev.localweb.pkg` both report "No receipt".
 6. Per user: `~/.config/localweb`, `~/.local/share/localweb`,
    `~/.local/state/localweb` and `~/Library/LaunchAgents/dev.localweb.*.plist`
    are gone; `$TMPDIR/localweb` removed when still present.

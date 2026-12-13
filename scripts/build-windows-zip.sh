@@ -5,7 +5,7 @@ set -euo pipefail
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 [ -n "$version" ] || {
-    echo "Could not determine the LocalWeb version from Cargo.toml" >&2
+    echo "Could not determine the Local Web version from Cargo.toml" >&2
     exit 2
 }
 

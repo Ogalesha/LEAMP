@@ -1,25 +1,27 @@
 //! Shared English terminology and outcomes for the desktop, CLI and MCP.
 
+/// The project state shown while its services are running.
+pub const ACTIVE: &str = "Active";
 /// The service state shown after startup.
 pub const RUNNING: &str = "Running";
 /// The service state shown after stopping.
 pub const STOPPED: &str = "Stopped";
 /// Successful application startup.
-pub const LOCALWEB_STARTED: &str = "LocalWeb started";
+pub const LOCALWEB_STARTED: &str = "Local Web started";
 /// `localweb start` found an already serving daemon and left it alone.
-pub const LOCALWEB_ALREADY_RUNNING: &str = "LocalWeb is already running";
+pub const LOCALWEB_ALREADY_RUNNING: &str = "Local Web is already running";
 /// Successful application shutdown.
-pub const LOCALWEB_STOPPED: &str = "LocalWeb stopped";
+pub const LOCALWEB_STOPPED: &str = "Local Web stopped";
 /// Successful trust installation for the development certificate.
 pub const HTTPS_TRUSTED: &str = "HTTPS certificate trusted. Restart open browsers if needed.";
 /// Successful removal of development certificate trust.
 pub const HTTPS_TRUST_REMOVED: &str = "HTTPS trust removed";
 /// Successful synchronization of local project domains.
 pub const DOMAINS_SYNCED: &str = "Local domains synced";
-/// A `LocalWeb` request returned an unexpected response type.
-pub const UNEXPECTED_RESPONSE: &str = "Unexpected response from LocalWeb";
+/// A `Local Web` request returned an unexpected response type.
+pub const UNEXPECTED_RESPONSE: &str = "Unexpected response from Local Web";
 /// A request timed out without establishing the service state.
-pub const NO_RESPONSE: &str = "LocalWeb didn't respond";
+pub const NO_RESPONSE: &str = "Local Web didn't respond";
 /// Configured background process, distinct from its running state.
 pub const BACKGROUND_WORKER: &str = "Background worker";
 /// Short worker label for dense project summaries.
@@ -31,7 +33,7 @@ pub const PROJECT_DATA_KEPT: &str = "Source files and databases are kept.";
 #[must_use]
 pub fn remove_project_prompt(name: &str) -> String {
     format!(
-        "Remove {name} from LocalWeb? This stops the project and removes its settings and local domain. {PROJECT_DATA_KEPT}"
+        "Remove {name} from Local Web? This stops the project and removes its settings and local domain. {PROJECT_DATA_KEPT}"
     )
 }
 
