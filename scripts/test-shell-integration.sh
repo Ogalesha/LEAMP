@@ -240,8 +240,11 @@ if grep -q 'LOCALWEB SHELL' "$home/.bashrc"; then
     fail "remove left the shell block"
 fi
 expect 'export EDITOR=vim' "$(cat "$home/.bashrc")" "remove restores the startup file"
-"$localweb" integration status | grep -q 'Shims: missing' ||
-    fail "status still reports an installed integration"
+status_output=$("$localweb" integration status)
+case "$status_output" in
+    *'Shims: missing'*) ;;
+    *) fail "status still reports an installed integration: $status_output" ;;
+esac
 echo "PASS integration remove restores the shell configuration"
 
 echo "Shell integration passed"

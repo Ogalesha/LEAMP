@@ -24,3 +24,6 @@ localweb-core.workspace = true
 mimalloc.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

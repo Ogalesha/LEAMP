@@ -6,6 +6,7 @@ use std::{fs, path::Path, path::PathBuf, process::Command};
 /// Common name embedded in every generated `Local Web` development CA.
 pub const CA_COMMON_NAME: &str = "Local Web Development CA";
 /// Common name used by releases before the product name was normalized.
+#[cfg(unix)]
 const LEGACY_CA_COMMON_NAME: &str = "LocalWeb Development CA";
 
 /// Resolves the native Windows system directory without trusting PATH,
@@ -133,14 +134,15 @@ impl TrustStore {
         #[cfg(windows)]
         {
             let _ = self;
-            let data = crate::Paths::discover()
-                .map(|paths| paths.data)
-                .unwrap_or_else(|_| {
+            let data = crate::Paths::discover().map_or_else(
+                |_| {
                     std::env::var_os("LOCALAPPDATA")
                         .map_or_else(std::env::temp_dir, PathBuf::from)
                         .join("Local Web")
                         .join("data")
-                });
+                },
+                |paths| paths.data,
+            );
             data.join("certs").join("localweb-development-ca.crt")
         }
         #[cfg(all(unix, not(target_os = "macos")))]

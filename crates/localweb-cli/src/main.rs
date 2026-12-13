@@ -655,6 +655,16 @@ impl From<CacheArg> for Cache {
     reason = "CLI dispatch mirrors the public command tree"
 )]
 async fn main() -> Result<()> {
+    #[cfg(unix)]
+    {
+        // Piping into `head` or `grep -q` closes stdout early; restore the
+        // default SIGPIPE disposition so the process exits quietly instead
+        // of panicking on the failed write.
+        // SAFETY: `signal` only changes the disposition of SIGPIPE.
+        unsafe {
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        }
+    }
     if let Some(tool) = shim_tool() {
         let paths = Paths::discover().ok();
         return run_tool_shim(paths.as_ref(), &tool, std::env::args_os().skip(1).collect()).await;
