@@ -208,11 +208,43 @@ class DownloadsTest(unittest.TestCase):
                      "localweb-0.1.2-1-x86_64.pkg.tar.zst", "localweb-0.1.2-windows-x86_64.zip"]:
             self.assertTrue(publisher.obsolete_asset(name), name)
 
-    def publication_fixture(self, root):
+    def publication_fixture(self, root, legacy_macos=False):
         self.make_installers(root / "input")
         notes = publisher.prepare(root / "input", root / "output", REPOSITORY, SHA, 123)
         (root / "notes.md").write_text(notes)
-        return FakeRelease(), root / "output", root / "notes.md"
+        return FakeRelease(legacy_macos=legacy_macos), root / "output", root / "notes.md"
+
+    def test_legacy_asset_name_does_not_block_the_normalized_download(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp), legacy_macos=True)
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            remote.assert_bundle(self, output, SHA, notes.read_text())
+            names = remote.by_name()
+            self.assertNotIn("LocalWeb-macos-universal.pkg", names)
+            self.assertIn("localweb-macos-universal.pkg", names)
+            self.assertNotIn(publisher.JOURNAL, names)
+
+    def test_refused_tag_move_still_publishes_the_downloads(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp))
+            remote.tag_blocked = True
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh), \
+                 patch("sys.stdout", new_callable=io.StringIO) as output_stream:
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            self.assertIn("Rolling tag not moved", output_stream.getvalue())
+            remote.assert_bundle(self, output, SHA, notes.read_text(), tag=False)
+            self.assertNotIn(publisher.JOURNAL, remote.by_name())
+
+    def test_recovery_does_not_need_the_tag_move(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp))
+            remote.tag_blocked = True
+            remote.fail = ("rename", 4, "after")
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh), self.assertRaises(RuntimeError):
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            remote.assert_previous(self)
+            self.assertNotIn(publisher.JOURNAL, remote.by_name())
 
     def test_promotion_preserves_previous_bundle_and_unrelated_assets(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -305,7 +337,7 @@ class DownloadsTest(unittest.TestCase):
 
 class FakeRelease:
     """Stateful GitHub fixture: failures can happen after a remote mutation."""
-    def __init__(self):
+    def __init__(self, legacy_macos=False):
         self.assets = {}
         self.sequence = 0
         self.sha = "b" * 40
@@ -315,11 +347,21 @@ class FakeRelease:
         self.events = {}
         self.include_digest = True
         self.corrupt_digest = False
+        self.tag_blocked = False
+        self.legacy_macos = legacy_macos
         for name in sorted(publisher.CURRENT_ASSETS | {"notes.txt"}):
-            self.add(name, f"previous {name}".encode())
+            seeded = name
+            if self.legacy_macos and name == "localweb-macos-universal.pkg":
+                seeded = "LocalWeb-macos-universal.pkg"
+            self.add(seeded, f"previous {name}".encode())
+
+    def conflict(self, name, asset_id=None):
+        folded = name.lower()
+        return next((asset for asset in self.assets.values()
+                     if asset["name"].lower() == folded and asset["id"] != asset_id), None)
 
     def add(self, name, data):
-        if name in self.by_name():
+        if self.conflict(name):
             raise RuntimeError("asset already exists")
         self.sequence += 1
         self.assets[self.sequence] = {"id": self.sequence, "name": name, "data": data}
@@ -369,12 +411,13 @@ class FakeRelease:
             if key == "name":
                 asset = self.assets[int(endpoint.rsplit("/", 1)[1])]
                 def rename():
-                    existing = self.by_name().get(value)
-                    if existing and existing["id"] != asset["id"]:
+                    if self.conflict(value, asset["id"]):
                         raise RuntimeError("duplicate public alias")
                     asset["name"] = value
                 self.event("rename", rename)
             elif key == "sha":
+                if self.tag_blocked:
+                    raise RuntimeError("gh: Resource not accessible by integration (HTTP 403)")
                 self.event("source", lambda: setattr(self, "sha", value))
             elif key == "body":
                 self.event("notes", lambda: setattr(self, "body", value))
@@ -390,8 +433,9 @@ class FakeRelease:
         for name in publisher.CURRENT_ASSETS:
             test.assertEqual(self.by_name()[name]["data"], f"previous {name}".encode())
 
-    def assert_bundle(self, test, output, sha, body):
-        test.assertEqual(self.sha, sha)
+    def assert_bundle(self, test, output, sha, body, tag=True):
+        if tag:
+            test.assertEqual(self.sha, sha)
         test.assertEqual(self.body, body)
         for name in publisher.CURRENT_ASSETS:
             test.assertEqual(self.by_name()[name]["data"], (output / name).read_bytes())

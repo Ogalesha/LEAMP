@@ -25,6 +25,9 @@ All notable changes to Local Web are documented here. The format follows
 
 ### Fixed
 
+- The rolling download publisher retires the pre-rename macOS package before
+  promoting the normalized asset name, and a rolling-tag update that GitHub
+  refuses no longer blocks the verified downloads.
 - Text no longer overflows the ledger, banner, form and dialog layouts at the
   minimum window size, including Greek, Albanian and other long translations.
 - Muted status text meets the contrast requirement on every surface.

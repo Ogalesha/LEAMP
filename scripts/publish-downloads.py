@@ -215,6 +215,26 @@ def obsolete_asset(name):
     return name not in CURRENT_ASSETS and any(re.fullmatch(pattern, name) for pattern in patterns)
 
 
+def move_legacy_assets(repository, release, sha):
+    """Move pre-rename assets out of the stable download namespace.
+
+    Release asset names are unique case-insensitively, so the legacy
+    ``LocalWeb-macos-universal.pkg`` blocks promoting the normalized
+    ``localweb-macos-universal.pkg`` (HTTP 422 already_exists). Rename the
+    legacy asset to a ``previous-*`` name that the cleanup after a successful
+    publication removes.
+    """
+    aliases = {name.lower(): name for name in CURRENT_ASSETS}
+    for asset in release["assets"]:
+        name = asset["name"]
+        alias = aliases.get(name.lower())
+        if alias is None or alias == name:
+            continue
+        if not any(re.fullmatch(pattern, name) for pattern in LEGACY_PATTERNS):
+            continue
+        rename_asset(repository, asset["id"], f"previous-{sha[:12]}-{asset['id']}-{alias}")
+
+
 JOURNAL = "localweb-publication.json"
 
 
@@ -228,6 +248,29 @@ def rename_asset(repository, asset_id, name):
 
 def set_source(repository, sha):
     gh("api", "--method", "PATCH", f"repos/{repository}/git/refs/tags/rolling", "-f", f"sha={sha}", "-F", "force=true")
+
+
+def move_tag(repository, sha):
+    """Point the rolling tag at the published commit when GitHub allows it.
+
+    Some repositories reject tag updates from the workflow token with HTTP 403
+    ("Resource not accessible by integration"). The release notes and the
+    verified installers are the authoritative publication, so a refused move
+    must not block the stable download URLs.
+    """
+    ref = json.loads(gh("api", f"repos/{repository}/git/ref/tags/rolling"))
+    if ref["object"]["sha"] == sha:
+        return True
+    try:
+        set_source(repository, sha)
+    except RuntimeError as error:
+        if "403" not in str(error):
+            raise
+        print(f"::warning title=Rolling tag not moved::The rolling tag stays at {ref['object']['sha']} "
+              f"because GitHub refused the update; the release notes and downloads reference {sha}. "
+              f"{str(error).strip()}", flush=True)
+        return False
+    return True
 
 
 def set_notes(repository, release_id, body):
@@ -262,8 +305,7 @@ def recover_publication(repository, release):
                    for item in transaction["new_assets"])):
         raise ValueError("Invalid publication journal; retain the assets for manual recovery")
     current = {asset["id"]: asset for asset in release["assets"]}
-    source = json.loads(gh("api", f"repos/{repository}/git/ref/tags/rolling"))["object"]["sha"]
-    committed = (source == transaction["new_sha"] and release["body"] == transaction["new_body"]
+    committed = (release["body"] == transaction["new_body"]
                  and all(current[item["id"]]["name"] == item["name"] for item in transaction["new_assets"]))
     if not committed:
         # Move candidates out of the public namespace before restoring old IDs.
@@ -274,8 +316,9 @@ def recover_publication(repository, release):
         for item in transaction["old_assets"]:
             if current[item["id"]]["name"] != item["name"]:
                 rename_asset(repository, item["id"], item["name"])
-        set_source(repository, transaction["old_sha"])
-        set_notes(repository, release["id"], transaction["old_body"])
+        move_tag(repository, transaction["old_sha"])
+        if release["body"] != transaction["old_body"]:
+            set_notes(repository, release["id"], transaction["old_body"])
     else:
         with tempfile.TemporaryDirectory() as temp:
             for item in transaction["new_assets"]:
@@ -301,9 +344,13 @@ def publish(destination, notes_path, repository, sha):
         raise ValueError("A newer build is already published; keep the current downloads")
     ref = json.loads(gh("api", f"repos/{repository}/git/ref/tags/rolling"))
     old_sha = ref["object"]["sha"]
-    if previous_run and next_run and int(next_run[1]) == int(previous_run[1]) and old_sha == sha:
-        print(f"::notice title=Downloads unchanged::Build {next_run[1]} is already published.", flush=True)
+    if (release.get("body") or "").strip() == notes.strip():
+        print(f"::notice title=Downloads unchanged::Build {next_run[1] if next_run else '?'} is already published.",
+              flush=True)
         return
+    # GitHub refuses the normalized asset name while its case variant exists.
+    move_legacy_assets(repository, release, old_sha)
+    release = release_state(repository)
     transaction = {"old_sha": old_sha, "old_body": release.get("body") or "",
                    "new_sha": sha, "new_body": notes,
                    "old_assets": [{"id": a["id"], "name": a["name"]} for a in release["assets"] if a["name"] in CURRENT_ASSETS],
@@ -340,13 +387,13 @@ def publish(destination, notes_path, repository, sha):
             public = {a["name"]: a for a in release_state(repository)["assets"]}
             for name in order:
                 verify_asset(repository, public[name], new[name]["sha256"], staging)
-            set_source(repository, sha)
+            move_tag(repository, sha)
             set_notes(repository, release["id"], notes)
-            # Read back metadata before marking the transaction committed.
+            # Read back the release notes before marking the transaction committed.
+            # The rolling tag is best effort: some tokens may not move tags.
             final = release_state(repository)
-            final_sha = json.loads(gh("api", f"repos/{repository}/git/ref/tags/rolling"))["object"]["sha"]
-            if final_sha != sha or final["body"] != notes:
-                raise ValueError("Published source metadata did not match the verified bundle")
+            if final["body"] != notes:
+                raise ValueError("Published release notes did not match the verified bundle")
         except BaseException as error:
             try:
                 if recover_publication(repository, release_state(repository)):
