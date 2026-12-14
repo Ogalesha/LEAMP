@@ -246,24 +246,27 @@ class DownloadsTest(unittest.TestCase):
             remote.assert_previous(self)
             self.assertNotIn(publisher.JOURNAL, remote.by_name())
 
+    def stage_stuck_publication(self, remote):
+        token = "1" * 32
+        transaction = {
+            "old_sha": remote.sha, "old_body": remote.old_body,
+            "new_sha": "c" * 40, "new_body": "Staged notes /actions/runs/77",
+            "old_assets": [{"id": asset["id"], "name": asset["name"]}
+                           for asset in remote.assets.values() if asset["name"] in publisher.CURRENT_ASSETS],
+            "new_assets": [],
+        }
+        for name in sorted(publisher.CURRENT_ASSETS):
+            staged = f"candidate-{token}-{name}"
+            remote.add(staged, b"staged")
+            transaction["new_assets"].append({"id": remote.sequence, "name": name, "staged_name": staged,
+                                              "sha256": hashlib.sha256(b"staged").hexdigest()})
+        remote.add(publisher.JOURNAL, json.dumps(transaction).encode())
+
     def test_stuck_journal_and_legacy_asset_recover_before_promotion(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             remote, output, notes = self.publication_fixture(root, legacy_macos=True)
-            token = "1" * 32
-            transaction = {
-                "old_sha": remote.sha, "old_body": remote.old_body,
-                "new_sha": "c" * 40, "new_body": "Staged notes /actions/runs/77",
-                "old_assets": [{"id": asset["id"], "name": asset["name"]}
-                               for asset in remote.assets.values() if asset["name"] in publisher.CURRENT_ASSETS],
-                "new_assets": [],
-            }
-            for name in sorted(publisher.CURRENT_ASSETS):
-                staged = f"candidate-{token}-{name}"
-                remote.add(staged, b"staged")
-                transaction["new_assets"].append({"id": remote.sequence, "name": name, "staged_name": staged,
-                                                  "sha256": hashlib.sha256(b"staged").hexdigest()})
-            remote.add(publisher.JOURNAL, json.dumps(transaction).encode())
+            self.stage_stuck_publication(remote)
             with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
                 publisher.publish(output, notes, REPOSITORY, SHA)
             remote.assert_bundle(self, output, SHA, notes.read_text())
@@ -271,6 +274,31 @@ class DownloadsTest(unittest.TestCase):
             self.assertNotIn(publisher.JOURNAL, names)
             self.assertFalse(any(name.startswith("candidate-") for name in names))
             self.assertNotIn("LocalWeb-macos-universal.pkg", names)
+
+    def test_refused_deletion_moves_the_journal_aside(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp))
+            remote.block_delete = True
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh), \
+                 patch("sys.stdout", new_callable=io.StringIO) as output_stream:
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            names = remote.by_name()
+            self.assertNotIn(publisher.JOURNAL, names)
+            self.assertTrue(any(name.endswith("-" + publisher.JOURNAL) for name in names))
+            self.assertIn("Publication journal moved", output_stream.getvalue())
+            remote.assert_bundle(self, output, SHA, notes.read_text())
+
+    def test_blocked_deletion_recovers_a_stuck_publication(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp), legacy_macos=True)
+            self.stage_stuck_publication(remote)
+            remote.block_delete = True
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            remote.assert_bundle(self, output, SHA, notes.read_text())
+            names = remote.by_name()
+            self.assertNotIn(publisher.JOURNAL, names)
+            self.assertEqual(sum(name.endswith("-" + publisher.JOURNAL) for name in names), 2)
 
     def test_promotion_preserves_previous_bundle_and_unrelated_assets(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -374,6 +402,7 @@ class FakeRelease:
         self.include_digest = True
         self.corrupt_digest = False
         self.tag_blocked = False
+        self.block_delete = False
         self.legacy_macos = legacy_macos
         for name in sorted(publisher.CURRENT_ASSETS | {"notes.txt"}):
             seeded = name
@@ -410,6 +439,8 @@ class FakeRelease:
             path = Path(args[3])
             self.event("upload", lambda: self.add(path.name, path.read_bytes()))
         elif args[:2] == ("release", "delete-asset"):
+            if self.block_delete:
+                raise RuntimeError("gh: Resource not accessible by integration (HTTP 403)")
             asset = self.by_name()[args[3]]
             del self.assets[asset["id"]]
         elif args[:2] == ("release", "download"):

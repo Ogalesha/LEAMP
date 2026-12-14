@@ -290,6 +290,40 @@ def verify_asset(repository, asset, expected, directory):
                 raise ValueError(f"Downloaded checksum mismatch: {asset['name']}")
 
 
+def clear_journal(repository):
+    """Delete the durable journal, or move it aside when GitHub refuses.
+
+    A retained journal blocks every later publication, because the next run
+    uploads the same name. Some workflow tokens are refused asset deletion
+    with HTTP 403 while they can still rename assets; renaming the journal out
+    of the reserved namespace keeps the publisher live, and the cleanup after
+    a successful publication removes the stale copy.
+    """
+    try:
+        gh("release", "delete-asset", "rolling", JOURNAL, "--repo", repository, "--yes")
+    except RuntimeError as error:
+        if "403" not in str(error):
+            raise
+        release = release_state(repository)
+        pending = next((asset for asset in release["assets"] if asset["name"] == JOURNAL), None)
+        if pending is None:
+            return
+        stale = f"previous-{uuid.uuid4().hex[:12]}-{pending['id']}-{JOURNAL}"
+        rename_asset(repository, pending["id"], stale)
+        print(f"::warning title=Publication journal moved::GitHub refused to delete the journal; "
+              f"renamed it to {stale}. {str(error).strip()}", flush=True)
+
+
+def remove_asset(repository, name):
+    """Delete a publication leftover without failing a verified publication."""
+    try:
+        gh("release", "delete-asset", "rolling", name, "--repo", repository, "--yes")
+    except RuntimeError as error:
+        if "403" not in str(error):
+            raise
+        print(f"::warning title=Asset retained::Could not remove {name}. {str(error).strip()}", flush=True)
+
+
 def recover_publication(repository, release):
     pending = next((asset for asset in release["assets"] if asset["name"] == JOURNAL), None)
     if pending is None:
@@ -323,7 +357,7 @@ def recover_publication(repository, release):
         with tempfile.TemporaryDirectory() as temp:
             for item in transaction["new_assets"]:
                 verify_asset(repository, current[item["id"]], item["sha256"], Path(temp))
-    gh("release", "delete-asset", "rolling", JOURNAL, "--repo", repository, "--yes")
+    clear_journal(repository)
     return committed
 
 
@@ -401,15 +435,18 @@ def publish(destination, notes_path, repository, sha):
             except (ValueError, RuntimeError, OSError) as recovery:
                 raise RuntimeError(f"Publication failed: {error}; recovery is pending: {recovery}. Previous assets and the recovery journal were retained.") from error
             raise
-        gh("release", "delete-asset", "rolling", JOURNAL, "--repo", repository, "--yes")
+        clear_journal(repository)
     # Retain the immediately previous bundle. Remove only older transaction
     # leftovers and legacy installers after the new bundle is fully committed.
     retained = {f"previous-{old_sha[:12]}-{a['id']}-{a['name']}" for a in transaction["old_assets"]}
     for asset in release_state(repository)["assets"]:
         name = asset["name"]
         temporary = re.fullmatch(r"(?:candidate-[0-9a-f]{32}|previous-[0-9a-f]{12}-\d+)-(.+)", name)
-        if obsolete_asset(name) or (temporary and temporary[1] in CURRENT_ASSETS and name not in retained):
-            gh("release", "delete-asset", "rolling", name, "--repo", repository, "--yes")
+        if obsolete_asset(name) or (temporary and (temporary[1] in CURRENT_ASSETS
+                                                   or temporary[1] == JOURNAL
+                                                   or obsolete_asset(temporary[1]))
+                                    and name not in retained):
+            remove_asset(repository, name)
 
 
 def main():
