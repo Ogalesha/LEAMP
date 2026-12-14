@@ -3524,10 +3524,22 @@ mod tests {
     #[test]
     fn automatic_database_port_skips_the_explicit_web_port() {
         let (base, _, mut project) = project_fixture();
-        project.web_port =
-            Some(allocate_port(DATABASE_PORT_START, DATABASE_PORT_END, &BTreeSet::new()).unwrap());
         project.database = localweb_core::Database::Mariadb;
-        assign_project_ports(&[], &mut project).unwrap();
+        // Parallel tests can claim the port between the availability scan and
+        // the assignment check; retry with a fresh port instead of failing CI.
+        let mut attempts = 0;
+        loop {
+            project.web_port = Some(
+                allocate_port(DATABASE_PORT_START, DATABASE_PORT_END, &BTreeSet::new()).unwrap(),
+            );
+            match assign_project_ports(&[], &mut project) {
+                Ok(()) => break,
+                Err(error) if attempts < 5 && error.to_string().contains("already in use") => {
+                    attempts += 1;
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
         assert_ne!(project.web_port, project.database_port);
         fs::remove_dir_all(base).unwrap();
     }
