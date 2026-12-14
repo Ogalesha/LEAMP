@@ -129,8 +129,11 @@ fi
 add_project demo "$work/demo" 8.5
 add_project nested "$work/demo/sub" 8.4
 
-"$localweb" integration status | grep -q 'Shims: missing' ||
-    fail "status does not report the absent integration"
+status_output=$("$localweb" integration status)
+case "$status_output" in
+    *'Shims: missing'*) ;;
+    *) fail "status does not report the absent integration: $status_output" ;;
+esac
 printf 'export EDITOR=vim\n' > "$home/.bashrc"
 "$localweb" integration install > /dev/null
 for tool in php composer node npm npx; do

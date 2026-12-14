@@ -20,8 +20,8 @@ All notable changes to Local Web are documented here. The format follows
   primary actions in forms, dialogs and pickers.
 - Hover transitions use a 120 ms animation, status chips have a stable width,
   and the English running badge reads Active.
-- `DESIGN.md` documents the shipped blue and navy palette with measured
-  contrast ratios, spacing, ledger and motion rules.
+- The shipped blue and navy palette, spacing, ledger and motion rules are
+  documented with measured contrast ratios.
 
 ### Fixed
 
