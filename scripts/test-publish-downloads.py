@@ -246,6 +246,32 @@ class DownloadsTest(unittest.TestCase):
             remote.assert_previous(self)
             self.assertNotIn(publisher.JOURNAL, remote.by_name())
 
+    def test_stuck_journal_and_legacy_asset_recover_before_promotion(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            remote, output, notes = self.publication_fixture(root, legacy_macos=True)
+            token = "1" * 32
+            transaction = {
+                "old_sha": remote.sha, "old_body": remote.old_body,
+                "new_sha": "c" * 40, "new_body": "Staged notes /actions/runs/77",
+                "old_assets": [{"id": asset["id"], "name": asset["name"]}
+                               for asset in remote.assets.values() if asset["name"] in publisher.CURRENT_ASSETS],
+                "new_assets": [],
+            }
+            for name in sorted(publisher.CURRENT_ASSETS):
+                staged = f"candidate-{token}-{name}"
+                remote.add(staged, b"staged")
+                transaction["new_assets"].append({"id": remote.sequence, "name": name, "staged_name": staged,
+                                                  "sha256": hashlib.sha256(b"staged").hexdigest()})
+            remote.add(publisher.JOURNAL, json.dumps(transaction).encode())
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            remote.assert_bundle(self, output, SHA, notes.read_text())
+            names = remote.by_name()
+            self.assertNotIn(publisher.JOURNAL, names)
+            self.assertFalse(any(name.startswith("candidate-") for name in names))
+            self.assertNotIn("LocalWeb-macos-universal.pkg", names)
+
     def test_promotion_preserves_previous_bundle_and_unrelated_assets(self):
         with tempfile.TemporaryDirectory() as temp:
             remote, output, notes = self.publication_fixture(Path(temp))
