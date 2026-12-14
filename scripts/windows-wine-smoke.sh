@@ -68,15 +68,16 @@ trap cleanup EXIT
 
 echo '::notice title=Windows smoke phase::Checking the CLI under Wine'
 version=$(timeout 180 "$wine_bin" "$exe_dir/localweb.exe" --version)
-printf '%s' "$version" | grep -Eq '^localweb [0-9]+\.[0-9]+\.[0-9]+' || {
+if [[ ! $version =~ ^localweb\ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
     echo "unexpected --version output: $version" >&2
     exit 1
-}
+fi
 
-timeout 180 "$wine_bin" "$exe_dir/localweb.exe" --help | grep -q "Commands:" || {
+help=$(timeout 180 "$wine_bin" "$exe_dir/localweb.exe" --help)
+if [[ $help != *Commands:* ]]; then
     echo "localweb.exe --help did not list commands" >&2
     exit 1
-}
+fi
 
 echo '::notice title=Windows smoke phase::Running core and daemon regressions under Wine'
 python3 - "$test_manifest" "$wine_bin" <<'PYTEST'

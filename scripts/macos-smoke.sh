@@ -18,14 +18,15 @@ command -v python3 >/dev/null || {
 }
 
 version=$("$bin_dir/localweb" --version)
-printf '%s' "$version" | grep -Eq '^localweb [0-9]+\.[0-9]+\.[0-9]+' || {
+if [[ ! $version =~ ^localweb\ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
     echo "unexpected --version output: $version" >&2
     exit 1
-}
-"$bin_dir/localweb" --help | grep -q "Commands:" || {
+fi
+help=$("$bin_dir/localweb" --help)
+if [[ $help != *Commands:* ]]; then
     echo "localweb --help did not list commands" >&2
     exit 1
-}
+fi
 
 runtime_dir=$(mktemp -d)
 chmod 700 "$runtime_dir"
