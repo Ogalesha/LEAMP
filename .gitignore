@@ -25,3 +25,7 @@ Thumbs.db
 
 # Python bytecode
 __pycache__/
+
+# Web landing: separate environment, published only to
+# gitlab.com/mirgenpervathi/leamp. Never commit it here.
+/web/
