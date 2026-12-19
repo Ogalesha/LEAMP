@@ -1100,10 +1100,6 @@ mod macos {
         Ok(())
     }
 
-    fn gateway_loaded() -> bool {
-        gateway_labels().into_iter().any(gateway_loaded_label)
-    }
-
     fn gateway_loaded_label(label: &str) -> bool {
         let target = format!("{}/{}", gui_domain(), label);
         Command::new("/bin/launchctl")
