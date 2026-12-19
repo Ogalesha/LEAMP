@@ -157,15 +157,14 @@ impl Paths {
         let root = if current.exists() {
             current
         } else {
-            let legacy_local_web = base.join("Local Web");
-            let legacy_localweb = base.join("LocalWeb");
-            if legacy_local_web.exists() {
-                adopt_directory(current, legacy_local_web)
-            } else if legacy_localweb.exists() {
-                adopt_directory(current, legacy_localweb)
-            } else {
-                current
-            }
+            let legacy = ["Local Web", "LocalWeb"]
+                .into_iter()
+                .map(|name| base.join(name))
+                .find(|path| path.exists());
+            legacy.map_or_else(
+                || current.clone(),
+                |path| adopt_directory(current.clone(), path),
+            )
         };
         let runtime = std::env::var_os("LEAMP_RUNTIME_DIR")
             .or_else(|| std::env::var_os("LOCALWEB_RUNTIME_DIR"))

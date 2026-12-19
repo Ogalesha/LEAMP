@@ -594,6 +594,7 @@ mod macos {
             program = xml_escape(&gateway.to_string_lossy()),
             path = runtime_path_value(),
             log = xml_escape(&log.to_string_lossy()),
+            socket_key = socket_key,
             address = bind_address,
             port = https_port,
         )
