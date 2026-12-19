@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 
 WORKSPACE = Path(__file__).resolve().parent.parent
 OUT = WORKSPACE / "packaging/runtime-root"
-INSTALLED = "/usr/lib/localweb/runtime"
+INSTALLED = "/usr/lib/leamp/runtime"
 ORIGINS = {}
 
 
@@ -22,8 +22,17 @@ def run(*args):
     return subprocess.check_output(args, text=True, stderr=subprocess.STDOUT).strip()
 
 
+def env_value(name):
+    """Read a current env var, falling back to its pre-rename name."""
+    if name in os.environ:
+        return os.environ[name]
+    if name.startswith("LEAMP_"):
+        return os.environ.get("LOCALWEB_" + name[len("LEAMP_"):])
+    return None
+
+
 def locate(env, *names):
-    override = os.environ.get(env)
+    override = env_value(env)
     if override:
         path = Path(override)
         if path.is_file():
@@ -37,7 +46,8 @@ def locate(env, *names):
 
 
 def directory(env, *paths):
-    choices = [os.environ[env]] if env in os.environ else paths
+    override = env_value(env)
+    choices = [override] if override is not None else paths
     for value in choices:
         path = Path(value)
         if path.is_dir():
@@ -162,41 +172,43 @@ def main():
         components.append({"name": name, "version": version, "provider": "bundled-native-build", "source": source, "artifact": str(path.relative_to(OUT))})
 
     for name, env, candidates, relative, flag in [
-        ("nginx", "LOCALWEB_NGINX_BIN", ["nginx"], "nginx/sbin/nginx", "-v"),
-        ("apache", "LOCALWEB_APACHE_BIN", ["apache2", "httpd"], "apache/bin/apache2", "-v"),
-        ("node", "LOCALWEB_NODE_BIN", ["node"], "node/bin/node", "--version"),
-        ("mysql", "LOCALWEB_MYSQL_BIN", ["mysqld"], "mysql/bin/mysqld", "--version"),
-        ("mariadb", "LOCALWEB_MARIADB_BIN", ["mariadbd"], "mariadb/bin/mariadbd", "--version"),
-        ("redis", "LOCALWEB_REDIS_BIN", ["redis-server"], "redis/bin/redis-server", "--version"),
+        ("nginx", "LEAMP_NGINX_BIN", ["nginx"], "nginx/sbin/nginx", "-v"),
+        ("apache", "LEAMP_APACHE_BIN", ["apache2", "httpd"], "apache/bin/apache2", "-v"),
+        ("node", "LEAMP_NODE_BIN", ["node"], "node/bin/node", "--version"),
+        ("mysql", "LEAMP_MYSQL_BIN", ["mysqld"], "mysql/bin/mysqld", "--version"),
+        ("mariadb", "LEAMP_MARIADB_BIN", ["mariadbd"], "mariadb/bin/mariadbd", "--version"),
+        ("redis", "LEAMP_REDIS_BIN", ["redis-server"], "redis/bin/redis-server", "--version"),
     ]:
         source = locate(env, *candidates)
         dest = copy_file(source, relative)
-        component(name, dest, os.environ.get(f"LOCALWEB_{name.upper()}_VERSION", run(str(source), flag)), f"native:{source}")
+        version = env_value(f"LEAMP_{name.upper()}_VERSION")
+        component(name, dest, run(str(source), flag) if version is None else version, f"native:{source}")
 
     for env, names, dest in [
-        ("LOCALWEB_MYSQL_CLIENT", ["mysql"], "mysql/bin/mysql"),
-        ("LOCALWEB_MYSQL_DUMP", ["mysqldump"], "mysql/bin/mysqldump"),
-        ("LOCALWEB_MARIADB_CLIENT", ["mariadb"], "mariadb/bin/mariadb"),
-        ("LOCALWEB_MARIADB_DUMP", ["mariadb-dump", "mysqldump"], "mariadb/bin/mariadb-dump"),
-        ("LOCALWEB_MARIADB_INIT", ["mariadb-install-db"], "mariadb/bin/mariadb-install-db"),
-        ("LOCALWEB_MY_PRINT_DEFAULTS", ["my_print_defaults"], "mariadb/bin/my_print_defaults"),
-        ("LOCALWEB_REDIS_CLIENT", ["redis-cli"], "redis/bin/redis-cli"),
+        ("LEAMP_MYSQL_CLIENT", ["mysql"], "mysql/bin/mysql"),
+        ("LEAMP_MYSQL_DUMP", ["mysqldump"], "mysql/bin/mysqldump"),
+        ("LEAMP_MARIADB_CLIENT", ["mariadb"], "mariadb/bin/mariadb"),
+        ("LEAMP_MARIADB_DUMP", ["mariadb-dump", "mysqldump"], "mariadb/bin/mariadb-dump"),
+        ("LEAMP_MARIADB_INIT", ["mariadb-install-db"], "mariadb/bin/mariadb-install-db"),
+        ("LEAMP_MY_PRINT_DEFAULTS", ["my_print_defaults"], "mariadb/bin/my_print_defaults"),
+        ("LEAMP_REDIS_CLIENT", ["redis-cli"], "redis/bin/redis-cli"),
     ]:
         copy_file(locate(env, *names), dest)
     if shutil.which("resolveip"):
-        copy_file(locate("LOCALWEB_RESOLVEIP", "resolveip"), "mariadb/bin/resolveip")
+        copy_file(locate("LEAMP_RESOLVEIP", "resolveip"), "mariadb/bin/resolveip")
     (OUT / "mariadb/sbin").mkdir(parents=True)
     (OUT / "mariadb/sbin/mariadbd").symlink_to("../bin/mariadbd")
     (OUT / "mariadb/libexec").mkdir(parents=True)
     (OUT / "mariadb/libexec/mariadbd").symlink_to("../bin/mariadbd")
-    copy_tree(directory("LOCALWEB_MARIADB_SHARE", "/usr/share/mariadb", "/usr/share/mysql"), "mariadb/share/mariadb")
+    copy_tree(directory("LEAMP_MARIADB_SHARE", "/usr/share/mariadb", "/usr/share/mysql"), "mariadb/share/mariadb")
     (OUT / "mariadb/share/mysql").symlink_to("mariadb")
-    copy_tree(directory("LOCALWEB_MYSQL_SHARE", "/usr/share/mysql"), "mysql/share/mysql")
-    for env, default, dest in [("LOCALWEB_MARIADB_PLUGINS", "/usr/lib/mysql/plugin", "mariadb/lib/plugin"), ("LOCALWEB_MYSQL_PLUGINS", "/usr/lib/mysql/plugin", "mysql/lib/plugin")]:
-        path = Path(os.environ.get(env, default))
+    copy_tree(directory("LEAMP_MYSQL_SHARE", "/usr/share/mysql"), "mysql/share/mysql")
+    for env, default, dest in [("LEAMP_MARIADB_PLUGINS", "/usr/lib/mysql/plugin", "mariadb/lib/plugin"), ("LEAMP_MYSQL_PLUGINS", "/usr/lib/mysql/plugin", "mysql/lib/plugin")]:
+        override = env_value(env)
+        path = Path(default if override is None else override)
         if path.is_dir():
             # Exclude privileged PAM helpers and optional plugins that need
-            # host-only support libraries; Local Web does not configure them.
+            # host-only support libraries; LEAMP does not configure them.
             copy_tree(
                 path,
                 dest,
@@ -207,16 +219,16 @@ def main():
                 ),
             )
 
-    pg_config = locate("LOCALWEB_PG_CONFIG", "pg_config")
-    pg_bin = directory("LOCALWEB_POSTGRES_BIN", run(str(pg_config), "--bindir"))
-    pg_share = directory("LOCALWEB_POSTGRES_SHARE", run(str(pg_config), "--sharedir"))
-    pg_lib = directory("LOCALWEB_POSTGRES_LIB", run(str(pg_config), "--pkglibdir"))
+    pg_config = locate("LEAMP_PG_CONFIG", "pg_config")
+    pg_bin = directory("LEAMP_POSTGRES_BIN", run(str(pg_config), "--bindir"))
+    pg_share = directory("LEAMP_POSTGRES_SHARE", run(str(pg_config), "--sharedir"))
+    pg_lib = directory("LEAMP_POSTGRES_LIB", run(str(pg_config), "--pkglibdir"))
     pg_prefix = Path(os.path.commonpath([pg_bin, pg_share, pg_lib]))
     native = Path("postgres/native")
     for name in ["postgres", "initdb", "psql", "pg_dump", "pg_restore"]:
         copy_file(pg_bin / name, native / pg_bin.relative_to(pg_prefix) / name)
     copy_tree(pg_share, native / pg_share.relative_to(pg_prefix))
-    # Procedural-language modules require host interpreters that Local Web
+    # Procedural-language modules require host interpreters that LEAMP
     # does not bundle. Keep PostgreSQL's native/core extensions only.
     copy_tree(
         pg_lib,
@@ -236,10 +248,10 @@ def main():
         (OUT / "postgres" / label).symlink_to(Path("native") / source.relative_to(pg_prefix), target_is_directory=True)
     component("postgres", OUT / "postgres/bin/postgres", run(str(pg_bin / "postgres"), "--version"), f"native:{pg_bin}")
 
-    copy_tree(directory("LOCALWEB_NPM_SHARE", "/usr/share/nodejs/npm", "/usr/share/npm", "/usr/lib/node_modules/npm", "/usr/local/lib/node_modules/npm"), "node/npm")
-    shared = os.environ.get("LOCALWEB_NODEJS_SHARE")
+    copy_tree(directory("LEAMP_NPM_SHARE", "/usr/share/nodejs/npm", "/usr/share/npm", "/usr/lib/node_modules/npm", "/usr/local/lib/node_modules/npm"), "node/npm")
+    shared = env_value("LEAMP_NODEJS_SHARE")
     if shared:
-        copy_tree(directory("LOCALWEB_NODEJS_SHARE"), "node/npm/node_modules")
+        copy_tree(directory("LEAMP_NODEJS_SHARE"), "node/npm/node_modules")
     for tool in ("npm", "npx"):
         entry = OUT / f"node/npm/bin/{tool}-cli.js"
         if not entry.is_file():
@@ -248,11 +260,12 @@ def main():
         launcher.write_text(f'#!/bin/sh\nexec "$(dirname "$0")/node" "$(dirname "$0")/../npm/bin/{tool}-cli.js" "$@"\n')
         launcher.chmod(0o755)
 
-    modules = directory("LOCALWEB_APACHE_MODULES", "/usr/lib/apache2/modules", "/usr/lib64/httpd/modules", "/usr/lib/httpd/modules")
+    modules = directory("LEAMP_APACHE_MODULES", "/usr/lib/apache2/modules", "/usr/lib64/httpd/modules", "/usr/lib/httpd/modules")
     copy_tree(modules, "apache/modules", ignore=shutil.ignore_patterns("mod_lua.so"))
-    mime = Path(os.environ["LOCALWEB_MIME_TYPES"]) if "LOCALWEB_MIME_TYPES" in os.environ else next((Path(value) for value in ["/etc/mime.types", "/etc/httpd/conf/mime.types", "/etc/httpd/mime.types"] if Path(value).is_file()), None)
+    mime_override = env_value("LEAMP_MIME_TYPES")
+    mime = Path(mime_override) if mime_override is not None else next((Path(value) for value in ["/etc/mime.types", "/etc/httpd/conf/mime.types", "/etc/httpd/mime.types"] if Path(value).is_file()), None)
     if mime is None:
-        raise RuntimeError("Set LOCALWEB_MIME_TYPES to Apache's MIME types file")
+        raise RuntimeError("Set LEAMP_MIME_TYPES to Apache's MIME types file")
     copy_file(mime, "apache/conf/mime.types")
     mime_lines = ["types {"]
     used_extensions = set()
@@ -268,14 +281,15 @@ def main():
     (OUT / "nginx/conf").mkdir(parents=True, exist_ok=True)
     (OUT / "nginx/conf/mime.types").write_text("\n".join(mime_lines) + "\n")
 
-    php_root = os.environ.get("LOCALWEB_PHP_ROOT")
-    versions = os.environ.get("LOCALWEB_PHP_VERSIONS", "8.5").split()
+    php_root = env_value("LEAMP_PHP_ROOT")
+    versions_value = env_value("LEAMP_PHP_VERSIONS")
+    versions = ("8.5" if versions_value is None else versions_value).split()
     for version in versions:
         if version not in [f"8.{minor}" for minor in range(6)]:
             raise RuntimeError(f"Unsupported PHP version: {version}")
         base = Path(php_root) / version if php_root else None
-        php = base / "bin/php" if base else locate("LOCALWEB_PHP_BIN", f"php{version}", "php")
-        fpm = base / "sbin/php-fpm" if base else locate("LOCALWEB_FPM_BIN", f"php-fpm{version}", "php-fpm")
+        php = base / "bin/php" if base else locate("LEAMP_PHP_BIN", f"php{version}", "php")
+        fpm = base / "sbin/php-fpm" if base else locate("LEAMP_FPM_BIN", f"php-fpm{version}", "php-fpm")
         detected = run(str(php), "-n", "-r", 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')
         if detected != version:
             raise RuntimeError(f"Requested PHP {version}, found {detected}")
@@ -285,7 +299,7 @@ def main():
         (OUT / f"php/{version}/lib/extensions").mkdir(parents=True)
         if extensions.is_dir():
             copy_tree(extensions, f"php/{version}/lib/extensions")
-        extra = os.environ.get("LOCALWEB_PHP_EXTRA_EXTENSIONS") if len(versions) == 1 else None
+        extra = env_value("LEAMP_PHP_EXTRA_EXTENSIONS") if len(versions) == 1 else None
         if extra:
             copy_tree(Path(extra), f"php/{version}/lib/extensions")
         builtin = {line.lower() for line in run(str(php), "-n", "-m").splitlines()}
@@ -303,7 +317,7 @@ def main():
     if "8.5" not in versions:
         raise RuntimeError("The default runtime must include PHP 8.5")
     component("composer", copy_file(composer, "composer/2/composer.phar"), "2", "https://getcomposer.org/download/")
-    mailpit_version = os.environ.get("LOCALWEB_MAILPIT_VERSION")
+    mailpit_version = env_value("LEAMP_MAILPIT_VERSION")
     if not mailpit_version:
         mailpit_version = run(str(mailpit), "--disable-version-check", "version").split()[0]
     component("mailpit", copy_file(mailpit, "mailpit/bin/mailpit"), mailpit_version, "https://github.com/axllent/mailpit")

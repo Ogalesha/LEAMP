@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Local Web
-Comment=Native local web development environment
-Exec=/usr/bin/localweb-gui
-Icon=io.localweb.localweb
-Terminal=false
-Categories=Development;WebDevelopment;
-StartupNotify=true

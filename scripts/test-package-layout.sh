@@ -2,8 +2,8 @@
 set -eu
 
 workspace=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-fixture=$(mktemp -d /tmp/localweb-package-fixture.XXXXXX)
-output=$(mktemp -d /tmp/localweb-package-output.XXXXXX)
+fixture=$(mktemp -d /tmp/leamp-package-fixture.XXXXXX)
+output=$(mktemp -d /tmp/leamp-package-output.XXXXXX)
 trap 'rm -rf -- "$fixture" "$output"' EXIT HUP INT TERM
 
 for relative in \
@@ -39,27 +39,35 @@ done
 install -D -m 0644 "$workspace/packaging/runtime-manifest.example.json" "$fixture/runtime-manifest.json"
 install -D -m 0644 "$workspace/packaging/runtime-manifest.example.json" "$fixture/composer/2/composer.phar"
 
-LOCALWEB_RUNTIME_ROOT="$fixture" LOCALWEB_DIST_DIR="$output" SOURCE_DATE_EPOCH=0 \
+LEAMP_RUNTIME_ROOT="$fixture" LEAMP_DIST_DIR="$output" SOURCE_DATE_EPOCH=0 \
     "$workspace/scripts/build-fat-deb.sh" >/dev/null
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$workspace/Cargo.toml" | head -1)
-package="$output/localweb_${version}_amd64.deb"
+package="$output/leamp_${version}_amd64.deb"
 dpkg-deb --info "$package" >/dev/null
+test "$(dpkg-deb -f "$package" Package)" = leamp
+test "$(dpkg-deb -f "$package" Conflicts)" = localweb
+test "$(dpkg-deb -f "$package" Replaces)" = localweb
 for installed in \
-    ./usr/lib/localweb/localwebd \
-    ./usr/lib/localweb/localweb-gui \
-    ./usr/lib/localweb/localweb-mcp \
-    ./usr/lib/localweb/runtime/php/8.5/bin/php \
-    ./usr/lib/systemd/user/localwebd.service \
-    ./usr/share/applications/io.localweb.localweb.desktop \
-    ./usr/share/polkit-1/actions/io.localweb.helper.policy; do
+    ./usr/lib/leamp/leampd \
+    ./usr/lib/leamp/leamp-gui \
+    ./usr/lib/leamp/leamp-mcp \
+    ./usr/lib/leamp/runtime/php/8.5/bin/php \
+    ./usr/lib/systemd/user/leampd.service \
+    ./usr/share/applications/io.leamp.leamp.desktop \
+    ./usr/share/polkit-1/actions/io.leamp.helper.policy \
+    ./usr/bin/leamp \
+    ./usr/bin/localweb \
+    ./usr/bin/leamp-mcp \
+    ./usr/bin/localweb-mcp; do
     dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx "$installed" >/dev/null
 done
-for icon in "$workspace"/assets/brand/hicolor/*/apps/io.localweb.localweb.png; do
+dpkg-deb --fsys-tarfile "$package" | tar -tvf - | grep -F './usr/bin/localweb -> ../lib/leamp/leamp' >/dev/null
+for icon in "$workspace"/assets/brand/hicolor/*/apps/io.leamp.leamp.png; do
     relative=${icon#"$workspace/assets/brand/hicolor/"}
     dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx "./usr/share/icons/hicolor/$relative" >/dev/null
 done
-if dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx ./usr/share/icons/hicolor/1024x1024/apps/io.localweb.localweb.png >/dev/null; then
+if dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx ./usr/share/icons/hicolor/1024x1024/apps/io.leamp.leamp.png >/dev/null; then
     echo "The unindexed 1024x1024 icon must not be installed" >&2
     exit 1
 fi

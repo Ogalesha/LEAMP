@@ -29,14 +29,14 @@ fi
 echo '::notice title=Windows smoke phase::Building workspace binaries'
 cargo xwin build --release --target "$target" --workspace
 echo '::notice title=Windows smoke phase::Building the GUI screenshot variant'
-cargo xwin build --release --target "$target" -p localweb-gui --features localweb-gui/screenshot
+cargo xwin build --release --target "$target" -p leamp-gui --features leamp-gui/screenshot
 
-test_manifest=$(mktemp /tmp/localweb-windows-tests.XXXXXX)
+test_manifest=$(mktemp /tmp/leamp-windows-tests.XXXXXX)
 echo '::notice title=Windows smoke phase::Building native regression executables'
-cargo xwin build --release --target "$target" --tests -p localweb-core -p localweb-daemon --message-format=json >"$test_manifest"
+cargo xwin build --release --target "$target" --tests -p leamp-core -p leamp-daemon --message-format=json >"$test_manifest"
 
-wineprefix=$(mktemp -d /tmp/localweb-wineprefix.XXXXXX)
-runtime_dir=$(mktemp -d /tmp/localweb-wine-runtime.XXXXXX)
+wineprefix=$(mktemp -d /tmp/leamp-wineprefix.XXXXXX)
+runtime_dir=$(mktemp -d /tmp/leamp-wine-runtime.XXXXXX)
 chmod 700 "$runtime_dir"
 export WINEPREFIX="$wineprefix"
 export WINEDEBUG=-all
@@ -67,15 +67,15 @@ cleanup() {
 trap cleanup EXIT
 
 echo '::notice title=Windows smoke phase::Checking the CLI under Wine'
-version=$(timeout 180 "$wine_bin" "$exe_dir/localweb.exe" --version)
-if [[ ! $version =~ ^localweb\ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
+version=$(timeout 180 "$wine_bin" "$exe_dir/leamp.exe" --version)
+if [[ ! $version =~ ^leamp\ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
     echo "unexpected --version output: $version" >&2
     exit 1
 fi
 
-help=$(timeout 180 "$wine_bin" "$exe_dir/localweb.exe" --help)
+help=$(timeout 180 "$wine_bin" "$exe_dir/leamp.exe" --help)
 if [[ $help != *Commands:* ]]; then
-    echo "localweb.exe --help did not list commands" >&2
+    echo "leamp.exe --help did not list commands" >&2
     exit 1
 fi
 
@@ -95,9 +95,9 @@ for executable in executables:
 PYTEST
 
 echo '::notice title=Windows smoke phase::Starting the daemon and checking named-pipe communication'
-daemon_log=/tmp/localweb-wine-daemon.log
+daemon_log=/tmp/leamp-wine-daemon.log
 rm -f "$daemon_log"
-"$wine_bin" "$exe_dir/localwebd.exe" >"$daemon_log" 2>&1 &
+"$wine_bin" "$exe_dir/leampd.exe" >"$daemon_log" 2>&1 &
 daemon_pid=$!
 for _ in $(seq 1 240); do
     grep -q "daemon listening" "$daemon_log" && break
@@ -105,7 +105,7 @@ for _ in $(seq 1 240); do
 done
 grep -q "daemon listening" "$daemon_log" || {
     cat "$daemon_log" >&2
-    echo "localwebd.exe did not start listening" >&2
+    echo "leampd.exe did not start listening" >&2
     exit 1
 }
 
@@ -114,25 +114,25 @@ grep -q "daemon listening" "$daemon_log" || {
     sleep 2
     printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
     sleep 1
-    printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"localweb_status","arguments":{}}}'
+    printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"leamp_status","arguments":{}}}'
     sleep 3
-} | timeout 120 "$wine_bin" "$exe_dir/localweb-mcp.exe" 2>/dev/null >/tmp/localweb-wine-mcp.json
+} | timeout 120 "$wine_bin" "$exe_dir/leamp-mcp.exe" 2>/dev/null >/tmp/leamp-wine-mcp.json
 
 python3 - <<'PY'
 import json
 from pathlib import Path
-replies = [json.loads(line) for line in Path("/tmp/localweb-wine-mcp.json").read_text().splitlines() if line.strip()]
+replies = [json.loads(line) for line in Path("/tmp/leamp-wine-mcp.json").read_text().splitlines() if line.strip()]
 init = next(reply for reply in replies if reply.get("id") == 1)
-assert init["result"]["serverInfo"]["name"] == "localweb", init
+assert init["result"]["serverInfo"]["name"] == "leamp", init
 status = next(reply for reply in replies if reply.get("id") == 2)
 assert not status["result"]["isError"], status
 PY
 
 echo '::notice title=Windows smoke phase::Checking the GUI screenshot'
-screenshot=/tmp/localweb-gui-windows-smoke.png
+screenshot=/tmp/leamp-gui-windows-smoke.png
 rm -f "$screenshot"
 timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 \
-    EFRAME_SCREENSHOT_TO="Z:$screenshot" "$wine_bin" "$exe_dir/localweb-gui.exe"
+    EFRAME_SCREENSHOT_TO="Z:$screenshot" "$wine_bin" "$exe_dir/leamp-gui.exe"
 test -s "$screenshot"
 
 echo "Windows Wine smoke passed: CLI, daemon pipe, MCP status, GUI screenshot"

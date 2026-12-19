@@ -14,8 +14,10 @@ case "${1:-}" in
     remove|purge|disappear)
         # User data is never removed automatically: package removal is not
         # consent to destroy projects, databases, configurations or private
-        # CA keys. Use `localweb data purge` from each account instead.
-        rm -rf -- /var/lib/localweb /var/log/localweb /usr/lib/localweb
+        # CA keys. Use `leamp data purge` from each account instead.
+        rm -rf -- \
+            /var/lib/leamp /var/log/leamp /usr/lib/leamp \
+            /var/lib/localweb /var/log/localweb /usr/lib/localweb
 
         for runtime_dir in /run/user/[0-9]*; do
             [ -d "$runtime_dir" ] || continue

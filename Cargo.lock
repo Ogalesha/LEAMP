@@ -2176,20 +2176,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
-name = "localweb-cli"
+name = "leamp-cli"
 version = "0.1.6"
 dependencies = [
  "anyhow",
  "clap",
  "libc",
- "localweb-core",
+ "leamp-core",
  "mimalloc",
  "serde_json",
  "tokio",
 ]
 
 [[package]]
-name = "localweb-core"
+name = "leamp-core"
 version = "0.1.6"
 dependencies = [
  "chrono",
@@ -2207,14 +2207,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "localweb-daemon"
+name = "leamp-daemon"
 version = "0.1.6"
 dependencies = [
  "anyhow",
  "chrono",
  "flate2",
  "libc",
- "localweb-core",
+ "leamp-core",
  "mimalloc",
  "rusqlite",
  "serde",
@@ -2230,7 +2230,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "localweb-gateway"
+name = "leamp-gateway"
 version = "0.1.6"
 dependencies = [
  "anyhow",
@@ -2240,7 +2240,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
- "localweb-core",
+ "leamp-core",
  "mimalloc",
  "rustls",
  "rustls-pemfile",
@@ -2250,12 +2250,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "localweb-gui"
+name = "leamp-gui"
 version = "0.1.6"
 dependencies = [
  "eframe",
  "image",
- "localweb-core",
+ "leamp-core",
  "mimalloc",
  "serde_json",
  "skrifa",
@@ -2265,11 +2265,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "localweb-helper"
+name = "leamp-helper"
 version = "0.1.6"
 dependencies = [
  "anyhow",
- "localweb-core",
+ "leamp-core",
  "mimalloc",
  "pem",
  "serde",
@@ -2278,11 +2278,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "localweb-mcp"
+name = "leamp-mcp"
 version = "0.1.6"
 dependencies = [
  "anyhow",
- "localweb-core",
+ "leamp-core",
  "serde",
  "serde_json",
  "tokio",

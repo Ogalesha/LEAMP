@@ -35,7 +35,7 @@ function Format-Annotation([string]$text, [int]$limit = 950) {
 # Runs the CLI with redirected output files (never a PowerShell pipeline, so a
 # daemon that inherits a handle cannot hold the step open) and a hard timeout.
 function Invoke-Cli([string[]]$arguments, [string]$purpose, [int]$timeoutSeconds = 120) {
-    $label = 'localweb ' + ($arguments -join ' ')
+    $label = 'leamp ' + ($arguments -join ' ')
     $stdoutPath = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N') + '.out')
     $stderrPath = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N') + '.err')
     try {
@@ -83,7 +83,7 @@ function Invoke-CliQuiet([string[]]$arguments, [int]$timeoutSeconds = 60) {
 }
 
 function Get-DaemonTask {
-    return Get-ScheduledTask -TaskName 'Local Web Daemon' -ErrorAction SilentlyContinue
+    return Get-ScheduledTask -TaskName 'LEAMP Daemon' -ErrorAction SilentlyContinue
 }
 
 function Test-TaskEnabled {
@@ -122,31 +122,31 @@ function Wait-DaemonReady {
 }
 
 function Get-DaemonLog {
-    $log = Join-Path $env:LOCALAPPDATA 'Local Web\state\logs\daemon.log'
+    $log = Join-Path $env:LOCALAPPDATA 'LEAMP\state\logs\daemon.log'
     if (-not (Test-Path $log)) {
         return 'daemon.log missing'
     }
     return ((Get-Content $log -Tail 15) -join ' ~ ')
 }
 
-& cargo build -p localweb-cli -p localweb-daemon
+& cargo build -p leamp-cli -p leamp-daemon
 if ($LASTEXITCODE -ne 0) {
     Write-Host '::error title=Windows lifecycle (build)::Could not build lifecycle fixtures.'
     throw 'Could not build lifecycle fixtures.'
 }
-$cli = (Resolve-Path target/debug/localweb.exe).Path
-$root = Join-Path $env:RUNNER_TEMP ('localweb-lifecycle-' + [guid]::NewGuid())
+$cli = (Resolve-Path target/debug/leamp.exe).Path
+$root = Join-Path $env:RUNNER_TEMP ('leamp-lifecycle-' + [guid]::NewGuid())
 $previousData = $env:LOCALAPPDATA
-$previousRuntime = $env:LOCALWEB_RUNTIME_DIR
+$previousRuntime = $env:LEAMP_RUNTIME_DIR
 $unrelated = $null
 if (Get-DaemonTask) {
-    Write-Host '::error title=Windows lifecycle (fixture)::Runner already has a Local Web task.'
-    throw 'Lifecycle fixture requires a fresh runner without a Local Web task.'
+    Write-Host '::error title=Windows lifecycle (fixture)::Runner already has a LEAMP task.'
+    throw 'Lifecycle fixture requires a fresh runner without a LEAMP task.'
 }
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     $env:LOCALAPPDATA = Join-Path $root 'data'
-    $env:LOCALWEB_RUNTIME_DIR = Join-Path $root 'runtime'
+    $env:LEAMP_RUNTIME_DIR = Join-Path $root 'runtime'
 
     Set-Phase 'create disabled login task'
     Invoke-Cli -arguments @('autostart', 'disable') -purpose 'creating the disabled login task' -timeoutSeconds 90
@@ -155,7 +155,7 @@ try {
     }
 
     Set-Phase 'manual start with autostart off'
-    $dummy = Join-Path $root 'localwebd.exe'
+    $dummy = Join-Path $root 'leampd.exe'
     Copy-Item (Join-Path ([Environment]::SystemDirectory) 'ping.exe') $dummy
     $unrelated = Start-Process $dummy -ArgumentList @('-t', '127.0.0.1') -WindowStyle Hidden -PassThru
     Invoke-Cli -arguments @('start') -purpose 'starting the daemon manually' -timeoutSeconds 150
@@ -217,9 +217,9 @@ try {
     if ($unrelated -and -not $unrelated.HasExited) {
         Stop-Process -Id $unrelated.Id -Force -ErrorAction SilentlyContinue
     }
-    Unregister-ScheduledTask -TaskName 'Local Web Daemon' -Confirm:$false -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'LEAMP Daemon' -Confirm:$false -ErrorAction SilentlyContinue
     $env:LOCALAPPDATA = $previousData
-    $env:LOCALWEB_RUNTIME_DIR = $previousRuntime
+    $env:LEAMP_RUNTIME_DIR = $previousRuntime
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
     Write-Host ('::notice title=Windows lifecycle trace::{0}' -f (Format-Annotation ($script:trace -join ' ~ ')))
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LEAMP
+Comment=Native LEAMP development environment
+Exec=/usr/bin/leamp-gui
+Icon=io.leamp.leamp
+Terminal=false
+Categories=Development;WebDevelopment;
+StartupNotify=true

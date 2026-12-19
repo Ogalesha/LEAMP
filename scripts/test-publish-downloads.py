@@ -160,8 +160,8 @@ class DownloadsTest(unittest.TestCase):
         sleep.assert_not_called()
 
     def make_installers(self, root):
-        names = ["localweb_0.1.3_amd64.deb", "localweb-0.1.3-1-x86_64.pkg.tar.zst",
-                 "localweb-0.1.3-macos-universal.pkg", "localweb-0.1.3-windows-x86_64.zip"]
+        names = ["leamp_0.1.3_amd64.deb", "leamp-0.1.3-1-x86_64.pkg.tar.zst",
+                 "leamp-0.1.3-macos-universal.pkg", "leamp-0.1.3-windows-x86_64.zip"]
         for index, name in enumerate(names):
             folder = root / str(index)
             folder.mkdir(parents=True)
@@ -203,9 +203,14 @@ class DownloadsTest(unittest.TestCase):
     def test_cleanup_preserves_current_and_unrelated_assets(self):
         for name in publisher.CURRENT_ASSETS | {"notes.txt", "another-app.zip"}:
             self.assertFalse(publisher.obsolete_asset(name), name)
-        for name in ["localweb_0.1.2_amd64.deb", "localweb-0.1.2-macos-universal.pkg",
+        for name in ["leamp_0.1.2_amd64.deb", "leamp-0.1.2-macos-universal.pkg",
+                     "LEAMP-0.1.2.pkg", "LEAMP-macos-universal.pkg",
+                     "leamp-0.1.2-1-x86_64.pkg.tar.zst", "leamp-0.1.2-windows-x86_64.zip",
                      "LocalWeb-0.1.2.pkg", "LocalWeb-macos-universal.pkg",
-                     "localweb-0.1.2-1-x86_64.pkg.tar.zst", "localweb-0.1.2-windows-x86_64.zip"]:
+                     "localweb_0.1.2_amd64.deb", "localweb-0.1.2-1-x86_64.pkg.tar.zst",
+                     "localweb-0.1.2-macos-universal.pkg", "localweb-0.1.2-windows-x86_64.zip",
+                     "localweb-ubuntu-amd64.deb", "localweb-arch-x86_64.pkg.tar.zst",
+                     "localweb-macos-universal.pkg", "localweb-windows-x86_64.zip"]:
             self.assertTrue(publisher.obsolete_asset(name), name)
 
     def publication_fixture(self, root, legacy_macos=False):
@@ -221,8 +226,9 @@ class DownloadsTest(unittest.TestCase):
                 publisher.publish(output, notes, REPOSITORY, SHA)
             remote.assert_bundle(self, output, SHA, notes.read_text())
             names = remote.by_name()
-            self.assertNotIn("LocalWeb-macos-universal.pkg", names)
-            self.assertIn("localweb-macos-universal.pkg", names)
+            self.assertNotIn("LEAMP-macos-universal.pkg", names)
+            self.assertNotIn("localweb-macos-universal.pkg", names)
+            self.assertIn("leamp-macos-universal.pkg", names)
             self.assertNotIn(publisher.JOURNAL, names)
 
     def test_refused_tag_move_still_publishes_the_downloads(self):
@@ -246,7 +252,7 @@ class DownloadsTest(unittest.TestCase):
             remote.assert_previous(self)
             self.assertNotIn(publisher.JOURNAL, remote.by_name())
 
-    def stage_stuck_publication(self, remote):
+    def stage_stuck_publication(self, remote, journal=None):
         token = "1" * 32
         transaction = {
             "old_sha": remote.sha, "old_body": remote.old_body,
@@ -260,20 +266,23 @@ class DownloadsTest(unittest.TestCase):
             remote.add(staged, b"staged")
             transaction["new_assets"].append({"id": remote.sequence, "name": name, "staged_name": staged,
                                               "sha256": hashlib.sha256(b"staged").hexdigest()})
-        remote.add(publisher.JOURNAL, json.dumps(transaction).encode())
+        remote.add(journal or publisher.JOURNAL, json.dumps(transaction).encode())
 
     def test_stuck_journal_and_legacy_asset_recover_before_promotion(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            remote, output, notes = self.publication_fixture(root, legacy_macos=True)
-            self.stage_stuck_publication(remote)
-            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
-                publisher.publish(output, notes, REPOSITORY, SHA)
-            remote.assert_bundle(self, output, SHA, notes.read_text())
-            names = remote.by_name()
-            self.assertNotIn(publisher.JOURNAL, names)
-            self.assertFalse(any(name.startswith("candidate-") for name in names))
-            self.assertNotIn("LocalWeb-macos-universal.pkg", names)
+        for journal in (None, publisher.LEGACY_JOURNALS[0]):
+            with self.subTest(journal=journal), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                remote, output, notes = self.publication_fixture(root, legacy_macos=True)
+                self.stage_stuck_publication(remote, journal)
+                with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
+                    publisher.publish(output, notes, REPOSITORY, SHA)
+                remote.assert_bundle(self, output, SHA, notes.read_text())
+                names = remote.by_name()
+                self.assertNotIn(publisher.JOURNAL, names)
+                self.assertNotIn(publisher.LEGACY_JOURNALS[0], names)
+                self.assertFalse(any(name.startswith("candidate-") for name in names))
+                self.assertNotIn("LEAMP-macos-universal.pkg", names)
+                self.assertNotIn("localweb-macos-universal.pkg", names)
 
     def test_refused_deletion_moves_the_journal_aside(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -406,9 +415,11 @@ class FakeRelease:
         self.legacy_macos = legacy_macos
         for name in sorted(publisher.CURRENT_ASSETS | {"notes.txt"}):
             seeded = name
-            if self.legacy_macos and name == "localweb-macos-universal.pkg":
-                seeded = "LocalWeb-macos-universal.pkg"
+            if self.legacy_macos and name == "leamp-macos-universal.pkg":
+                seeded = "LEAMP-macos-universal.pkg"
             self.add(seeded, f"previous {name}".encode())
+        if self.legacy_macos:
+            self.add("localweb-macos-universal.pkg", b"pre-rename alias")
 
     def conflict(self, name, asset_id=None):
         folded = name.lower()

@@ -21,7 +21,7 @@ RUN if command -v apt-get >/dev/null; then \
     fi
 RUN if getent passwd 1000 >/dev/null; then userdel "$(getent passwd 1000 | cut -d: -f1)"; fi && \
     useradd --create-home --uid 1000 builder && \
-    printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/localweb-builder
+    printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/leamp-builder
 RUN for unit in nginx apache2 httpd mariadb mysql postgresql redis redis-server; do \
       systemctl disable "$unit.service" 2>/dev/null || true; \
     done

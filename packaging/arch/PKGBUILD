@@ -1,15 +1,17 @@
-# Maintainer: Local Web <maintainers@localweb.invalid>
-# Local Web on Arch Linux (and Arch-based systems such as Omarchy).
+# Maintainer: LEAMP <maintainers@leamp.invalid>
+# LEAMP on Arch Linux (and Arch-based systems such as Omarchy).
 # Status: definition only — the first Arch-host build and acceptance run
 # are still pending. Confirm the makedepends names on a current Arch
 # host before that build; adjust them here if the archive moved on.
-pkgname=localweb
+pkgname=leamp
 pkgver=0.1.6
 pkgrel=1
-pkgdesc="Native local web development environment (self-contained stack)"
+pkgdesc="Native LEAMP development environment (self-contained stack)"
 arch=('x86_64')
-url="https://github.com/Ogalesha/LocalWeb"
+url="https://github.com/Ogalesha/LEAMP"
 license=('MIT')
+replaces=('localweb')
+conflicts=('localweb')
 depends=('glibc' 'gcc-libs' 'systemd' 'polkit' 'ca-certificates'
          'libcap' 'nss' 'libx11' 'libxcb' 'libxkbcommon' 'wayland' 'libgl'
          'xdg-utils')
@@ -17,10 +19,10 @@ makedepends=('cargo' 'nginx' 'php' 'php-fpm' 'mariadb' 'mariadb-clients'
               'redis' 'apache' 'nodejs' 'npm' 'php-gd' 'php-intl' 'postgresql' 'python')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
-install=localweb.install
+install=leamp.install
 
 build() {
-  cd "LocalWeb-$pkgver"
+  cd "LEAMP-$pkgver"
   : "${COMPOSER_PHAR:?Set COMPOSER_PHAR to a verified official Composer 2 PHAR}"
   : "${COMPOSER_SHA256:?Set COMPOSER_SHA256 to the published Composer SHA-256 digest}"
   : "${MAILPIT_BIN:?Set MAILPIT_BIN to a verified official Mailpit binary}"
@@ -30,19 +32,26 @@ build() {
 }
 
 package() {
-  cd "LocalWeb-$pkgver"
-  install -d "$pkgdir/usr/bin" "$pkgdir/usr/lib/localweb" \
+  cd "LEAMP-$pkgver"
+  install -d "$pkgdir/usr/bin" "$pkgdir/usr/lib/leamp" \
     "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/share/applications" \
     "$pkgdir/usr/share/icons" \
-    "$pkgdir/usr/share/polkit-1/actions" "$pkgdir/usr/share/doc/localweb"
-  for binary in localweb localwebd localweb-gateway localweb-helper localweb-gui localweb-mcp; do
-    install -m 0755 "target/release/$binary" "$pkgdir/usr/lib/localweb/$binary"
-    ln -s "../lib/localweb/$binary" "$pkgdir/usr/bin/$binary"
+    "$pkgdir/usr/share/polkit-1/actions" "$pkgdir/usr/share/doc/leamp"
+  for binary in leamp leampd leamp-gateway leamp-helper leamp-gui leamp-mcp; do
+    install -m 0755 "target/release/$binary" "$pkgdir/usr/lib/leamp/$binary"
+    ln -s "../lib/leamp/$binary" "$pkgdir/usr/bin/$binary"
   done
-  cp -a packaging/runtime-root "$pkgdir/usr/lib/localweb/runtime"
-  install -m 0644 packaging/systemd/localwebd.service "$pkgdir/usr/lib/systemd/user/localwebd.service"
-  install -m 0644 packaging/polkit/io.localweb.helper.policy "$pkgdir/usr/share/polkit-1/actions/io.localweb.helper.policy"
-  install -m 0644 packaging/desktop/io.localweb.localweb.desktop "$pkgdir/usr/share/applications/io.localweb.localweb.desktop"
+  # Temporary compatibility aliases for scripts written before the rename.
+  ln -s "../lib/leamp/leamp" "$pkgdir/usr/bin/localweb"
+  ln -s "../lib/leamp/leampd" "$pkgdir/usr/bin/localwebd"
+  ln -s "../lib/leamp/leamp-gateway" "$pkgdir/usr/bin/localweb-gateway"
+  ln -s "../lib/leamp/leamp-helper" "$pkgdir/usr/bin/localweb-helper"
+  ln -s "../lib/leamp/leamp-gui" "$pkgdir/usr/bin/localweb-gui"
+  ln -s "../lib/leamp/leamp-mcp" "$pkgdir/usr/bin/localweb-mcp"
+  cp -a packaging/runtime-root "$pkgdir/usr/lib/leamp/runtime"
+  install -m 0644 packaging/systemd/leampd.service "$pkgdir/usr/lib/systemd/user/leampd.service"
+  install -m 0644 packaging/polkit/io.leamp.helper.policy "$pkgdir/usr/share/polkit-1/actions/io.leamp.helper.policy"
+  install -m 0644 packaging/desktop/io.leamp.leamp.desktop "$pkgdir/usr/share/applications/io.leamp.leamp.desktop"
   sh scripts/install-hicolor-icons.sh assets/brand "$pkgdir/usr/share/icons/hicolor"
-  install -m 0644 README.md ARCHITECTURE.md SECURITY.md "$pkgdir/usr/share/doc/localweb/"
+  install -m 0644 README.md ARCHITECTURE.md SECURITY.md "$pkgdir/usr/share/doc/leamp/"
 }

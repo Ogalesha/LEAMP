@@ -24,7 +24,7 @@ for name in ("config", "data", "state", "runtime"):
     (base / name).mkdir(mode=0o700)
 runtime_parent = base / "runtime" if mac else Path(os.environ["XDG_RUNTIME_DIR"])
 env = os.environ | {"XDG_CONFIG_HOME": str(base / "config"), "XDG_DATA_HOME": str(base / "data"), "XDG_STATE_HOME": str(base / "state"), "XDG_RUNTIME_DIR": str(runtime_parent)}
-sock = runtime_parent / "localweb/localweb.sock"
+sock = runtime_parent / "leamp/leamp.sock"
 uid = subprocess.check_output(["id", "-u"], text=True).strip()
 if not mac:
     shim_dir = base / "bin"
@@ -62,12 +62,12 @@ def request(kind, data=None, allow_error=False):
 
 
 def helper(operation, data):
-    subprocess.run(["sudo", "env", f"PKEXEC_UID={uid}", str(binary_dir / "localweb-helper"), operation], input=data, check=True)
+    subprocess.run(["sudo", "env", f"PKEXEC_UID={uid}", str(binary_dir / "leamp-helper"), operation], input=data, check=True)
 
 
 def cli(*args, allow_error=False, timeout=600):
     result = subprocess.run(
-        [str(binary_dir / "localweb"), *args],
+        [str(binary_dir / "leamp"), *args],
         env=env,
         text=True,
         capture_output=True,
@@ -139,11 +139,11 @@ def wait_for_daemon(process):
 
 
 mcp = None
-daemon = subprocess.Popen([str(binary_dir / "localwebd")], env=env)
+daemon = subprocess.Popen([str(binary_dir / "leampd")], env=env)
 try:
     wait_for_daemon(daemon)
     mcp = subprocess.Popen(
-        [str(binary_dir / "localweb-mcp")],
+        [str(binary_dir / "leamp-mcp")],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -152,17 +152,17 @@ try:
     before_init = mcp_call(mcp, {"jsonrpc": "2.0", "id": 0, "method": "tools/list"})
     assert before_init["error"]["code"] == -32002, before_init
     initialized = mcp_call(mcp, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "acceptance", "version": "1"}}})
-    assert initialized["result"]["serverInfo"]["name"] == "localweb"
+    assert initialized["result"]["serverInfo"]["name"] == "leamp"
     mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
     mcp.stdin.flush()
-    status = mcp_call(mcp, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "localweb_status", "arguments": {}}})
+    status = mcp_call(mcp, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "leamp_status", "arguments": {}}})
     assert not status["result"]["isError"], status
     duplicate_init = mcp_call(mcp, {"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
     assert duplicate_init["error"]["code"] == -32600, duplicate_init
     mcp.terminate()
     mcp.wait(timeout=10)
     mcp = None
-    oversized = subprocess.run([str(binary_dir / "localweb-mcp")], input=" " * (1024 * 1024 + 1) + "\n", text=True, capture_output=True, env=env, timeout=10, check=True)
+    oversized = subprocess.run([str(binary_dir / "leamp-mcp")], input=" " * (1024 * 1024 + 1) + "\n", text=True, capture_output=True, env=env, timeout=10, check=True)
     assert json.loads(oversized.stdout)["error"]["code"] == -32600
     domains = [f"php8-{minor}-{web}-{db}.test" for minor in range(6) for web in ("nginx", "apache") for db in ("mariadb", "mysql", "postgres", "sqlite")]
     domains.append("php-update.test")
@@ -182,7 +182,7 @@ try:
         release_lock = base / "integration-lock.release"
         locker = subprocess.Popen(["sudo", "python3", "-c",
             "import fcntl,time,sys; from pathlib import Path; "
-            "f=open('/etc/.localweb-integration.lock','a'); fcntl.flock(f,fcntl.LOCK_EX); "
+            "f=open('/etc/.leamp-integration.lock','a'); fcntl.flock(f,fcntl.LOCK_EX); "
             "Path(sys.argv[1]).write_text('ready'); "
             "exec(\"for _ in range(200):\\n if Path(sys.argv[2]).exists(): break\\n time.sleep(.05)\")",
             str(ready), str(release_lock)])
@@ -191,7 +191,7 @@ try:
                 break
             time.sleep(0.025)
         assert ready.exists(), "Could not acquire the native integration lock"
-        locked = subprocess.Popen(["sudo", "env", f"PKEXEC_UID={uid}", str(binary_dir / "localweb-helper"), "sync-hosts"], stdin=subprocess.PIPE)
+        locked = subprocess.Popen(["sudo", "env", f"PKEXEC_UID={uid}", str(binary_dir / "leamp-helper"), "sync-hosts"], stdin=subprocess.PIPE)
         locked.stdin.write(json.dumps({"address": gateway_address, "domains": domains}).encode())
         locked.stdin.close()
         time.sleep(0.2)
@@ -206,12 +206,12 @@ try:
         helper("install-ca", Path(ca["certificate"]).read_bytes())
     else:
         subprocess.run(
-            [str(binary_dir / "localweb"), "ca", "install"],
+            [str(binary_dir / "leamp"), "ca", "install"],
             env=env,
             check=True,
         )
-    registration = {name: str(base / name / "localweb") for name in ("config", "data", "state")}
-    registration["runtime"] = str(runtime_parent / "localweb")
+    registration = {name: str(base / name / "leamp") for name in ("config", "data", "state")}
+    registration["runtime"] = str(runtime_parent / "leamp")
     helper("register-paths", json.dumps(registration).encode())
     ca = request("ca_status")
     assert ca["system_trusted"], ca
@@ -269,10 +269,10 @@ try:
     rejected = request("project_update_if_current", {"name": update_name, "input": changed, "expected": stopped["project"]}, allow_error=True)
     assert rejected["type"] == "error" and "changed while you were editing" in rejected["data"]["message"], rejected
     assert request("project_get", {"name": update_name})["project"] == conditional["project"]
-    redis_config = base / "config/localweb/generated/redis" / f"{update_name}.conf"
+    redis_config = base / "config/leamp/generated/redis" / f"{update_name}.conf"
     assert redis_config.is_file(), "the Redis configuration was not generated"
-    subprocess.check_call([str(binary_dir / "localweb"), "php", update_name, "--", "-r", "exit(0);"], env=env)
-    shim_dir = Path(env["XDG_RUNTIME_DIR"]) / "localweb/services/shims" / update_name
+    subprocess.check_call([str(binary_dir / "leamp"), "php", update_name, "--", "-r", "exit(0);"], env=env)
+    shim_dir = Path(env["XDG_RUNTIME_DIR"]) / "leamp/services/shims" / update_name
     assert shim_dir.is_dir(), "the project command shims were not generated"
     request("project_start", {"name": update_name})
     assert request("project_get", {"name": update_name})["running"]
@@ -316,12 +316,12 @@ try:
                     assert body == f"8.{minor} database OK", f"direct HTTP port {web_port} returned {body!r}"
                 if name == "php8-0-nginx-mariadb":
                     if not mac:
-                        subprocess.run(["systemctl", "--user", "stop", "localweb-nginx"], env=env, check=True)
+                        subprocess.run(["systemctl", "--user", "stop", "leamp-nginx"], env=env, check=True)
                         request("project_start", {"name": name})
                         assert fetch(f"https://{name}.test") == "8.0 database OK", "Start did not recover the stopped web server"
                     daemon.kill()
                     daemon.wait(timeout=30)
-                    daemon = subprocess.Popen([str(binary_dir / "localwebd")], env=env)
+                    daemon = subprocess.Popen([str(binary_dir / "leampd")], env=env)
                     wait_for_daemon(daemon)
                     for _ in range(120):
                         if request("project_get", {"name": name})["running"]:
@@ -337,7 +337,7 @@ try:
                 except OSError:
                     pass
                 else:
-                    raise AssertionError("Local Web must not listen on plain HTTP port 80")
+                    raise AssertionError("LEAMP must not listen on plain HTTP port 80")
                 with socket.create_connection((values["REDIS_HOST"], int(values["REDIS_PORT"])), timeout=5) as redis:
                     redis.sendall(b"PING\r\n")
                     assert redis.recv(32).startswith(b"+PONG")
@@ -349,7 +349,7 @@ try:
                     f"$r->connect('{values['REDIS_HOST']}', {int(values['REDIS_PORT'])}); "
                     "exit($r->ping() ? 0 : 1);"
                 )
-                subprocess.check_call([str(binary_dir / "localweb"), "php", name, "--", "-r", php_check], env=env)
+                subprocess.check_call([str(binary_dir / "leamp"), "php", name, "--", "-r", php_check], env=env)
                 request("project_stop", {"name": name})
                 assert not request("project_get", {"name": name})["running"]
                 request("project_remove", {"name": name})
@@ -417,13 +417,13 @@ try:
         assert db(name_b, "read") == "bravo"
 
         if engine == "mariadb":
-            first = subprocess.Popen([str(binary_dir / "localweb"), "db", "snapshot", "create", name_a, "--name", "parallel-one", "--json"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            second = subprocess.Popen([str(binary_dir / "localweb"), "db", "snapshot", "create", name_a, "--name", "parallel-two", "--json"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            first = subprocess.Popen([str(binary_dir / "leamp"), "db", "snapshot", "create", name_a, "--name", "parallel-one", "--json"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            second = subprocess.Popen([str(binary_dir / "leamp"), "db", "snapshot", "create", name_a, "--name", "parallel-two", "--json"], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             for process in (first, second):
                 stdout, stderr = process.communicate(timeout=600)
                 assert process.returncode == 0, (stdout, stderr)
             assert sorted(snapshot_names(name_a)) == ["parallel-one", "parallel-two"]
-            snapshots_root = base / "data/localweb/databases/snapshots"
+            snapshots_root = base / "data/leamp/databases/snapshots"
             project_id = request("project_get", {"name": name_a})["project"]["id"].replace("-", "")
             payloads = list((snapshots_root / project_id).glob("*/database.sql.zst"))
             assert len(payloads) == 2, payloads
@@ -449,7 +449,7 @@ try:
         request("project_add", spec)
         request("project_start", {"name": name})
         fault_projects.append(request("project_get", {"name": name}))
-    config = base / "config/localweb/generated/nginx/nginx.conf"
+    config = base / "config/leamp/generated/nginx/nginx.conf"
     backup = config.with_suffix(".saved")
     config.rename(backup)
     config.mkdir()  # atomic config replacement must fail even when CI is root.
@@ -467,13 +467,13 @@ try:
 
     # A real long-running tool must not block ping, cancellation, or EOF.
     for mode in ("cancel", "eof"):
-        mcp = subprocess.Popen([str(binary_dir / "localweb-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+        mcp = subprocess.Popen([str(binary_dir / "leamp-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
         mcp_call(mcp, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
         mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
         marker = base / "fault-one" / f"mcp-{mode}.pid"
         continued = marker.with_suffix(".continued")
         code = f"file_put_contents('{marker}', getmypid()); usleep(1500000); file_put_contents('{continued}', 'leaked'); sleep(30);"
-        mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "localweb_project_exec", "arguments": {"name": "fault-one", "command": ["@php", "-r", code]}}}) + "\n")
+        mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "leamp_project_exec", "arguments": {"name": "fault-one", "command": ["@php", "-r", code]}}}) + "\n")
         mcp.stdin.flush()
         for _ in range(200):
             if marker.exists():
@@ -496,7 +496,7 @@ try:
 
     # Neither invalid nor deleted project files may hide owned processes.
     for index, item in enumerate(fault_projects):
-        file = base / "config/localweb/projects" / f"{item['project']['id']}.toml"
+        file = base / "config/leamp/projects" / f"{item['project']['id']}.toml"
         if index == 0:
             file.write_text("invalid = [")
         else:
@@ -506,7 +506,7 @@ try:
     for item in fault_projects:
         if not mac:
             for kind in ("redis", "mailpit", "supervisor"):
-                result = subprocess.run(["systemctl", "--user", "is-active", f"localweb-project-{item['project']['name']}-{kind}"], env=env, capture_output=True)
+                result = subprocess.run(["systemctl", "--user", "is-active", f"leamp-project-{item['project']['name']}-{kind}"], env=env, capture_output=True)
                 assert result.returncode != 0, "Shutdown left an orphan project unit active"
     print("PASS orphan shutdown: malformed and deleted project configs", flush=True)
     assert daemon.returncode == 0

@@ -15,16 +15,27 @@ import uuid
 
 VERSION = r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)"
 PACKAGES = (
-    (rf"localweb_{VERSION}_amd64\.deb", "localweb-ubuntu-amd64.deb", "Ubuntu 26.04"),
-    (rf"localweb-{VERSION}-\d+-x86_64\.pkg\.tar\.zst", "localweb-arch-x86_64.pkg.tar.zst", "Arch / Omarchy"),
-    (rf"localweb-{VERSION}-macos-universal\.pkg", "localweb-macos-universal.pkg", "macOS 12+"),
-    (rf"localweb-{VERSION}-windows-x86_64\.zip", "localweb-windows-x86_64.zip", "Windows 10/11"),
+    (rf"leamp_{VERSION}_amd64\.deb", "leamp-ubuntu-amd64.deb", "Ubuntu 26.04"),
+    (rf"leamp-{VERSION}-\d+-x86_64\.pkg\.tar\.zst", "leamp-arch-x86_64.pkg.tar.zst", "Arch / Omarchy"),
+    (rf"leamp-{VERSION}-macos-universal\.pkg", "leamp-macos-universal.pkg", "macOS 12+"),
+    (rf"leamp-{VERSION}-windows-x86_64\.zip", "leamp-windows-x86_64.zip", "Windows 10/11"),
 )
-# Assets published before the product name was normalized; keep recognizing
-# them so a publication removes them instead of leaving stale downloads.
+# Assets published before the product rename or before the older name
+# normalization; keep recognizing them so a publication removes stale downloads
+# instead of leaving them in the stable download namespace.
 LEGACY_PATTERNS = (
+    rf"LEAMP-{VERSION}\.pkg",
+    r"LEAMP-macos-universal\.pkg",
     rf"LocalWeb-{VERSION}\.pkg",
-    rf"LocalWeb-macos-universal\.pkg",
+    r"LocalWeb-macos-universal\.pkg",
+    rf"localweb_{VERSION}_amd64\.deb",
+    rf"localweb-{VERSION}-\d+-x86_64\.pkg\.tar\.zst",
+    rf"localweb-{VERSION}-macos-universal\.pkg",
+    rf"localweb-{VERSION}-windows-x86_64\.zip",
+    r"localweb-ubuntu-amd64\.deb",
+    r"localweb-arch-x86_64\.pkg\.tar\.zst",
+    r"localweb-macos-universal\.pkg",
+    r"localweb-windows-x86_64\.zip",
 )
 CURRENT_ASSETS = {alias for _, alias, _ in PACKAGES} | {"SHA256SUMS"}
 REQUIRED_CHECKS = (".github/workflows/native-builds.yml", ".github/workflows/macos-smoke.yml")
@@ -218,11 +229,10 @@ def obsolete_asset(name):
 def move_legacy_assets(repository, release, sha):
     """Move pre-rename assets out of the stable download namespace.
 
-    Release asset names are unique case-insensitively, so the legacy
-    ``LocalWeb-macos-universal.pkg`` blocks promoting the normalized
-    ``localweb-macos-universal.pkg`` (HTTP 422 already_exists). Rename the
-    legacy asset to a ``previous-*`` name that the cleanup after a successful
-    publication removes.
+    Release asset names are unique case-insensitively, so a legacy
+    case-variant asset can block promoting the normalized alias (HTTP 422
+    already_exists). Rename the legacy asset to a ``previous-*`` name that the
+    cleanup after a successful publication removes.
     """
     aliases = {name.lower(): name for name in CURRENT_ASSETS}
     for asset in release["assets"]:
@@ -235,7 +245,10 @@ def move_legacy_assets(repository, release, sha):
         rename_asset(repository, asset["id"], f"previous-{sha[:12]}-{asset['id']}-{alias}")
 
 
-JOURNAL = "localweb-publication.json"
+JOURNAL = "leamp-publication.json"
+# Journals written by releases before the product rename.
+LEGACY_JOURNALS = ("localweb-publication.json",)
+JOURNALS = (JOURNAL, *LEGACY_JOURNALS)
 
 
 def release_state(repository):
@@ -290,7 +303,7 @@ def verify_asset(repository, asset, expected, directory):
                 raise ValueError(f"Downloaded checksum mismatch: {asset['name']}")
 
 
-def clear_journal(repository):
+def clear_journal(repository, journal=JOURNAL):
     """Delete the durable journal, or move it aside when GitHub refuses.
 
     A retained journal blocks every later publication, because the next run
@@ -300,15 +313,15 @@ def clear_journal(repository):
     a successful publication removes the stale copy.
     """
     try:
-        gh("release", "delete-asset", "rolling", JOURNAL, "--repo", repository, "--yes")
+        gh("release", "delete-asset", "rolling", journal, "--repo", repository, "--yes")
     except RuntimeError as error:
         if "403" not in str(error):
             raise
         release = release_state(repository)
-        pending = next((asset for asset in release["assets"] if asset["name"] == JOURNAL), None)
+        pending = next((asset for asset in release["assets"] if asset["name"] == journal), None)
         if pending is None:
             return
-        stale = f"previous-{uuid.uuid4().hex[:12]}-{pending['id']}-{JOURNAL}"
+        stale = f"previous-{uuid.uuid4().hex[:12]}-{pending['id']}-{journal}"
         rename_asset(repository, pending["id"], stale)
         print(f"::warning title=Publication journal moved::GitHub refused to delete the journal; "
               f"renamed it to {stale}. {str(error).strip()}", flush=True)
@@ -325,7 +338,7 @@ def remove_asset(repository, name):
 
 
 def recover_publication(repository, release):
-    pending = next((asset for asset in release["assets"] if asset["name"] == JOURNAL), None)
+    pending = next((asset for asset in release["assets"] if asset["name"] in JOURNALS), None)
     if pending is None:
         return
     transaction = json.loads(gh("api", f"repos/{repository}/releases/assets/{pending['id']}", "-H", "Accept: application/octet-stream"))
@@ -357,7 +370,7 @@ def recover_publication(repository, release):
         with tempfile.TemporaryDirectory() as temp:
             for item in transaction["new_assets"]:
                 verify_asset(repository, current[item["id"]], item["sha256"], Path(temp))
-    clear_journal(repository)
+    clear_journal(repository, pending["name"])
     return committed
 
 
@@ -368,7 +381,7 @@ def publish(destination, notes_path, repository, sha):
         if "release not found" not in result.stderr.lower() and "404" not in result.stderr:
             raise RuntimeError(result.stderr)
         gh("release", "create", "rolling", "--repo", repository, "--prerelease", "--latest=false", "--target", sha,
-           "--title", "Local Web — latest verified build", "--notes", "Preparing the first verified build.")
+           "--title", "LEAMP — latest verified build", "--notes", "Preparing the first verified build.")
     recover_publication(repository, release_state(repository))
     release = release_state(repository)
     notes = notes_path.read_text()
@@ -443,7 +456,7 @@ def publish(destination, notes_path, repository, sha):
         name = asset["name"]
         temporary = re.fullmatch(r"(?:candidate-[0-9a-f]{32}|previous-[0-9a-f]{12}-\d+)-(.+)", name)
         if obsolete_asset(name) or (temporary and (temporary[1] in CURRENT_ASSETS
-                                                   or temporary[1] == JOURNAL
+                                                   or temporary[1] in JOURNALS
                                                    or obsolete_asset(temporary[1]))
                                     and name not in retained):
             remove_asset(repository, name)

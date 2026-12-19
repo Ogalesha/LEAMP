@@ -24,19 +24,19 @@ jobs:
       - name: Workspace compiles on Darwin
         run: cargo check --workspace --all-targets
       - name: Check native code quality
-        run: cargo clippy --workspace --all-targets --color never --message-format=json -- -D warnings > "$RUNNER_TEMP/localweb-clippy.jsonl"
+        run: cargo clippy --workspace --all-targets --color never --message-format=json -- -D warnings > "$RUNNER_TEMP/leamp-clippy.jsonl"
       - name: Report native Rust diagnostics
         if: always()
-        run: python3 .github/ci/report-rust-diagnostics.py "$RUNNER_TEMP/localweb-clippy.jsonl"
+        run: python3 .github/ci/report-rust-diagnostics.py "$RUNNER_TEMP/leamp-clippy.jsonl"
       - name: Workspace regression tests
         run: |
           set -o pipefail
-          cargo test --workspace --all-targets --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/localweb-tests.log"
+          cargo test --workspace --all-targets --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/leamp-tests.log"
       - name: Report failing tests
         if: failure()
         run: |
-          test -f "$RUNNER_TEMP/localweb-tests.log" || exit 0
+          test -f "$RUNNER_TEMP/leamp-tests.log" || exit 0
           grep -E '^(test .* FAILED|failures:|---- .* stdout ----|thread .* panicked|text .* overflows|assertion .* failed)' \
-            "$RUNNER_TEMP/localweb-tests.log" | head -40 | while IFS= read -r line; do
+            "$RUNNER_TEMP/leamp-tests.log" | head -40 | while IFS= read -r line; do
             echo "::error title=macOS test failure::$line"
           done

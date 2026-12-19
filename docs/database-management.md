@@ -1,6 +1,6 @@
 # Database snapshots, export and import
 
-Local Web manages MariaDB, MySQL, PostgreSQL and SQLite databases for projects.
+LEAMP manages MariaDB, MySQL, PostgreSQL and SQLite databases for projects.
 Every project with a database also gets database-only snapshots, restore, SQL
 export and SQL import through the desktop app, the CLI and the MCP server.
 All three clients send the same daemon requests, so the checks and safety
@@ -25,7 +25,7 @@ A snapshot is a named, read-only copy of one project database:
   name, the engine, the engine version, the creation time in UTC, the stored
   and logical sizes, and a SHA-256 checksum.
 
-Without `--name`, Local Web generates a timestamped name such as
+Without `--name`, LEAMP generates a timestamped name such as
 `snapshot-20261116-153012` and adds a short suffix if two snapshots are
 created in the same second. User-supplied names may contain letters, digits,
 dots, underscores and hyphens, must start with a letter or digit, and are
@@ -42,22 +42,22 @@ Snapshots are stored in the platform data directory:
 
 ```text
 # Linux (Ubuntu, Arch/Omarchy), including XDG_DATA_HOME overrides
-${XDG_DATA_HOME:-~/.local/share}/localweb/databases/snapshots/<project-id>/
+${XDG_DATA_HOME:-~/.local/share}/leamp/databases/snapshots/<project-id>/
   <snapshot-id>/
     metadata.json
     database.sql.zst       # MariaDB, MySQL, PostgreSQL
     database.sqlite.zst    # SQLite
 
 # macOS (same XDG fallback unless XDG_DATA_HOME is set)
-~/.local/share/localweb/databases/snapshots/<project-id>/
+~/.local/share/leamp/databases/snapshots/<project-id>/
 
 # Windows
-%LOCALAPPDATA%\Local Web\data\databases\snapshots\<project-id>\
+%LOCALAPPDATA%\LEAMP\data\databases\snapshots\<project-id>\
 ```
 
 On Unix, directories are private to the current account (`0700`) and files are
 created with `0600`. Windows inherits the private ACL of the per-user
-`%LOCALAPPDATA%` tree; Local Web does not weaken it. A snapshot is written to a
+`%LOCALAPPDATA%` tree; LEAMP does not weaken it. A snapshot is written to a
 hidden temporary directory, flushed, and published with an atomic rename only
 after its payload and metadata are complete. A crash or interruption therefore
 leaves an incomplete directory that is never listed. Listing also checks that
@@ -68,15 +68,15 @@ verifies the full SHA-256 checksum before it changes anything.
 
 Snapshot, restore, export and import are available on every supported OS:
 
-- **Ubuntu and Arch/Omarchy** use the tools bundled in the Local Web package
+- **Ubuntu and Arch/Omarchy** use the tools bundled in the LEAMP package
   (`mariadb-dump` or `mysqldump`, `pg_dump`, `pg_restore` and `psql`). SQLite is
-  compiled into Local Web, so SQLite projects need no external client.
+  compiled into LEAMP, so SQLite projects need no external client.
 - **macOS** uses the same bundled tools when present and otherwise resolves
   MariaDB, MySQL and PostgreSQL from Homebrew installations. Versioned
   formulae such as `mariadb@11.8`, `mysql@8.4` and `postgresql@18` are
   recognized when the unversioned link is absent.
-- **Windows** resolves the tools from the Local Web runtime, Scoop or
-  Chocolatey installations. SQLite is compiled into Local Web.
+- **Windows** resolves the tools from the LEAMP runtime, Scoop or
+  Chocolatey installations. SQLite is compiled into LEAMP.
 
 The GUI accepts native absolute paths on each platform, and the CLI resolves
 relative paths against the current directory before sending them to the
@@ -86,49 +86,49 @@ are identical on all platforms.
 ## Command-line reference
 
 ```text
-localweb db snapshot create <project> [--name <name>] [--json]
-localweb db snapshot list <project> [--json]
-localweb db snapshot restore <project> <name|--latest>
+leamp db snapshot create <project> [--name <name>] [--json]
+leamp db snapshot list <project> [--json]
+leamp db snapshot restore <project> <name|--latest>
     [--yes] [--no-safety] [--json]
-localweb db snapshot delete <project> <name> [--yes] [--json]
-localweb db snapshot cleanup <project> [--yes] [--json]
-localweb db export <project> <path> [--force|--overwrite] [--json]
-localweb db export <project> --stdout [--compression none|gzip|zstd] [--json]
-localweb db import <project> <path> [--no-drop] [--no-safety] [--yes] [--json]
+leamp db snapshot delete <project> <name> [--yes] [--json]
+leamp db snapshot cleanup <project> [--yes] [--json]
+leamp db export <project> <path> [--force|--overwrite] [--json]
+leamp db export <project> --stdout [--compression none|gzip|zstd] [--json]
+leamp db import <project> <path> [--no-drop] [--no-safety] [--yes] [--json]
 ```
 
 Examples:
 
 ```bash
 # Take a named snapshot before a migration.
-localweb db snapshot create my-project --name before-migration
+leamp db snapshot create my-project --name before-migration
 
 # Review snapshots, newest first.
-localweb db snapshot list my-project
+leamp db snapshot list my-project
 
 # Restore the newest normal snapshot. A safety snapshot is created first.
-localweb db snapshot restore my-project --latest --yes
+leamp db snapshot restore my-project --latest --yes
 
 # Restore an exact snapshot without the automatic safety copy.
-localweb db snapshot restore my-project before-migration --no-safety --yes
+leamp db snapshot restore my-project before-migration --no-safety --yes
 
 # Delete one snapshot, or every snapshot for the project.
-localweb db snapshot delete my-project before-migration --yes
-localweb db snapshot cleanup my-project --yes
+leamp db snapshot delete my-project before-migration --yes
+leamp db snapshot cleanup my-project --yes
 
 # Export using the compression implied by the extension.
-localweb db export my-project ~/Backups/my-project.sql
-localweb db export my-project ~/Backups/my-project.sql.gz
-localweb db export my-project ~/Backups/my-project.sql.zst
+leamp db export my-project ~/Backups/my-project.sql
+leamp db export my-project ~/Backups/my-project.sql.gz
+leamp db export my-project ~/Backups/my-project.sql.zst
 
 # Stream a compressed export without a destination file.
-localweb db export my-project --stdout --compression zstd > my-project.sql.zst
+leamp db export my-project --stdout --compression zstd > my-project.sql.zst
 
 # Import replaces existing objects by default and takes a safety snapshot.
-localweb db import my-project ~/Backups/my-project.sql.zst --yes
+leamp db import my-project ~/Backups/my-project.sql.zst --yes
 
 # Merge into the existing schema instead of dropping objects first.
-localweb db import my-project ~/Backups/partial.sql --no-drop --yes
+leamp db import my-project ~/Backups/partial.sql --no-drop --yes
 ```
 
 Mutating commands prompt on a terminal and require `--yes` when standard input
@@ -149,7 +149,7 @@ does not leave a truncated destination.
 go to standard error, which makes it safe to pipe into another program:
 
 ```bash
-localweb db export my-project --stdout --compression gzip | gzip -t
+leamp db export my-project --stdout --compression gzip | gzip -t
 ```
 
 ### Import rules
@@ -175,7 +175,7 @@ fails, the error names the safety snapshot that can be restored explicitly.
 Imports are confined to the project database and use the project's generated
 application credentials, never the shared administrator credentials.
 
-Before any object is changed, Local Web reads the SQL and rejects statements
+Before any object is changed, LEAMP reads the SQL and rejects statements
 that would escape the project or run outside the database engine, including:
 
 - cross-database commands such as `USE`, `CREATE DATABASE`, `DROP DATABASE`,
@@ -188,7 +188,7 @@ that would escape the project or run outside the database engine, including:
   emitted by current `pg_dump` releases are allowed;
 - SQLite `ATTACH`, `DETACH`, `PRAGMA`, `VACUUM` and virtual-table creation.
   `PRAGMA foreign_keys=ON` and `PRAGMA foreign_keys=OFF` are the only
-  exceptions, because Local Web's own exports use the `OFF` form so they can be
+  exceptions, because LEAMP's own exports use the `OFF` form so they can be
   re-imported without depending on table declaration order.
 
 The scanner understands quoted strings, quoted identifiers, comments,
@@ -217,7 +217,7 @@ Restore verifies:
 
 It then creates the safety snapshot, replaces the current objects, and checks
 that the database accepts a connection and returns a result. A successful
-restore reports that verification. Local Web does not claim atomicity that the
+restore reports that verification. LEAMP does not claim atomicity that the
 engine cannot provide:
 
 - PostgreSQL restore and import run under `psql --single-transaction`.
@@ -271,13 +271,13 @@ operation runs per project at a time.
 The MCP server exposes database management with the same daemon behaviour:
 
 ```text
-localweb_database_snapshots
-localweb_database_snapshot_create
-localweb_database_snapshot_restore
-localweb_database_snapshot_delete
-localweb_database_snapshot_cleanup
-localweb_database_export
-localweb_database_import
+leamp_database_snapshots
+leamp_database_snapshot_create
+leamp_database_snapshot_restore
+leamp_database_snapshot_delete
+leamp_database_snapshot_cleanup
+leamp_database_export
+leamp_database_import
 ```
 
 Restore, delete, cleanup and import require `"confirm": true`. Export never
@@ -288,14 +288,14 @@ mistaken for a hang.
 ## Requirements and troubleshooting
 
 Snapshots, export, restore and import for network databases use the dump and
-client tools bundled with the Local Web runtime:
+client tools bundled with the LEAMP runtime:
 
 - MariaDB: `mariadb-dump` (with `mysqldump` as a fallback) and `mariadb`
 - MySQL: `mysqldump` and `mysql`
 - PostgreSQL: `pg_dump`, `pg_restore` and `psql`
 
 If a tool is missing, the operation fails with a runtime error before any
-database changes. Reinstall the matching Local Web package or add the complete
+database changes. Reinstall the matching LEAMP package or add the complete
 engine runtime.
 
 Common messages:

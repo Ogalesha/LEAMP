@@ -3,7 +3,7 @@
 # PHP 8.0 and 8.1 remain available for legacy compatibility only; both are EOL.
 set -eu
 workspace=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-output=${LOCALWEB_PHP_ROOT:-$workspace/packaging/php-builds}
+output=${LEAMP_PHP_ROOT:-${LOCALWEB_PHP_ROOT:-$workspace/packaging/php-builds}}
 mkdir -p "$output"
 sh "$workspace/.github/ci/build-php-deps.sh"
 compat="$workspace/packaging/ci-inputs/php-deps"
@@ -53,7 +53,7 @@ build_phpredis() {
         cd "$build_dir"
         "$prefix/bin/phpize"
         ./configure --with-php-config="$prefix/bin/php-config"
-        make -j "${LOCALWEB_BUILD_JOBS:-2}"
+        make -j "${LEAMP_BUILD_JOBS:-${LOCALWEB_BUILD_JOBS:-2}}"
         make install
     ) > "$log" 2>&1; then
         echo "phpredis $phpredis_version for PHP $version failed; log: $log" >&2
@@ -143,7 +143,7 @@ from pathlib import Path
 path = Path('Makefile')
 path.write_text(path.read_text().replace('-std=c++11', '-std=c++17'))
 PY
-        if ! make -j "${LOCALWEB_BUILD_JOBS:-2}" > "$log_dir/$version-make.log" 2>&1; then
+        if ! make -j "${LEAMP_BUILD_JOBS:-${LOCALWEB_BUILD_JOBS:-2}}" > "$log_dir/$version-make.log" 2>&1; then
             echo "PHP $version make failed; log: $log_dir/$version-make.log" >&2
             grep -n -m 20 -i 'error:' "$log_dir/$version-make.log" >&2 || true
             tail -n 60 "$log_dir/$version-make.log" >&2

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Local Web are documented here. The format follows
+All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -8,7 +8,7 @@ All notable changes to Local Web are documented here. The format follows
 
 ### Changed
 
-- The product is now consistently written as Local Web, including the desktop
+- The product is now consistently written as LEAMP, including the desktop
   entry, Linux icon and bundle identifiers, the macOS application bundle and
   installer names, the Windows data root and scheduled task, the hosts and
   shell-integration markers, and the development CA name. Existing installs
@@ -55,7 +55,7 @@ All notable changes to Local Web are documented here. The format follows
   file-access and decompression-bomb input.
 - Database Management in the project details view, with snapshot table,
   restore and import confirmations, progress and error reporting.
-- `localweb db snapshot ...`, `localweb db export` and `localweb db import`
+- `leamp db snapshot ...`, `leamp db export` and `leamp db import`
   commands with JSON output and non-interactive confirmations.
 - MCP database tools for listing, creating, restoring, deleting and cleaning
   snapshots, plus export and import. Destructive calls require
@@ -71,7 +71,7 @@ All notable changes to Local Web are documented here. The format follows
 
 ### Changed
 
-- `localweb start` probes the daemon first and leaves an already-ready
+- `leamp start` probes the daemon first and leaves an already-ready
   instance and its projects untouched; `--restart` explicitly replaces it.
 - Restarting a running project performs an explicit stop followed by a
   guarded start, releasing project-owned services and shared configuration

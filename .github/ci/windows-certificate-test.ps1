@@ -8,7 +8,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
-public static class LocalWebTestConsent {
+public static class LeampTestConsent {
     private delegate bool EnumWindow(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, EnumWindow callback, IntPtr parameter);
@@ -45,10 +45,10 @@ public static class LocalWebTestConsent {
 }
 '@
 
-$stdout = Join-Path $env:RUNNER_TEMP 'localweb-cert-test.stdout'
-$stderr = Join-Path $env:RUNNER_TEMP 'localweb-cert-test.stderr'
+$stdout = Join-Path $env:RUNNER_TEMP 'leamp-cert-test.stdout'
+$stderr = Join-Path $env:RUNNER_TEMP 'leamp-cert-test.stderr'
 $process = Start-Process cargo -PassThru -NoNewWindow -RedirectStandardOutput $stdout -RedirectStandardError $stderr -ArgumentList @(
-    'test', '-p', 'localweb-core', 'windows_current_user_ca_install_query_and_remove',
+    'test', '-p', 'leamp-core', 'windows_current_user_ca_install_query_and_remove',
     '--', '--ignored', '--test-threads=1', '--nocapture'
 )
 $null = $process.Handle
@@ -60,8 +60,8 @@ try {
             throw 'The Windows CA integration test exceeded three minutes.'
         }
         $output = Get-Content $stdout -Raw -ErrorAction SilentlyContinue
-        if ($output -match 'Local Web test CA thumbprint: ([A-F0-9]{40})') {
-            [LocalWebTestConsent]::AcceptExactCertificate($Matches[1])
+        if ($output -match 'LEAMP test CA thumbprint: ([A-F0-9]{40})') {
+            [LeampTestConsent]::AcceptExactCertificate($Matches[1])
         }
         Start-Sleep -Milliseconds 200
         $process.Refresh()
@@ -70,7 +70,7 @@ try {
     $result = $process.ExitCode
     if ($null -eq $result) { throw 'Could not read the certificate test exit code.' }
 } finally {
-    Get-Content $stdout, $stderr | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'localweb-tests.log') -Append
+    Get-Content $stdout, $stderr | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'leamp-tests.log') -Append
     $process.Dispose()
 }
 exit $result

@@ -1,6 +1,6 @@
 # Node.js modules merged from Ubuntu archive packages into node/npm/node_modules.
 # Each line is a binary package name; extract usr/share/nodejs from all of
-# them into one directory and pass it as LOCALWEB_NODEJS_SHARE when staging.
+# them into one directory and pass it as LEAMP_NODEJS_SHARE when staging.
 # Regenerated 2026-10-11 against Ubuntu 26.04 (npm 9.2.0).
 node-abbrev
 node-agent-base

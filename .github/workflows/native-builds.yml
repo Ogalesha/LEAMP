@@ -31,12 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Prepare isolated CI build host
-        run: docker build --build-arg BASE_IMAGE=${{ matrix.image }} -f .github/ci/linux-builder.Dockerfile -t localweb-builder .
+        run: docker build --build-arg BASE_IMAGE=${{ matrix.image }} -f .github/ci/linux-builder.Dockerfile -t leamp-builder .
       - name: Build, install and exercise the full native stack
         run: |
           trap 'python3 .github/ci/report-failure.py native-build.log' ERR
           exec > >(tee native-build.log) 2>&1
-          docker run --name lw-ci --privileged --security-opt seccomp=unconfined --cgroupns=private --tmpfs /run --tmpfs /run/lock -d localweb-builder
+          docker run --name lw-ci --privileged --security-opt seccomp=unconfined --cgroupns=private --tmpfs /run --tmpfs /run/lock -d leamp-builder
           for attempt in {1..60}; do docker exec lw-ci systemctl is-active dbus.service && break; sleep 1; done
           docker exec lw-ci systemctl is-active dbus.service
           docker exec lw-ci bash -ec 'cp /etc/hosts /tmp/lw-hosts; umount /etc/hosts; cp /tmp/lw-hosts /etc/hosts; loginctl enable-linger builder'
@@ -46,7 +46,7 @@ jobs:
           docker cp lw-ci:/workspace/dist ./dist
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: localweb-${{ matrix.artifact }}
+          name: leamp-${{ matrix.artifact }}
           path: dist/
           if-no-files-found: error
       - name: Collect native build diagnostics
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: localweb-native-diagnostics-${{ matrix.artifact }}
+          name: leamp-native-diagnostics-${{ matrix.artifact }}
           path: native-diagnostics/
           if-no-files-found: warn
           retention-days: 7
@@ -100,7 +100,7 @@ jobs:
         run: bash scripts/build-windows-zip.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: localweb-windows-amd64
+          name: leamp-windows-amd64
           path: dist/*.zip
           if-no-files-found: error
 
@@ -113,15 +113,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Check native Windows code quality
-        run: cargo clippy --workspace --all-targets --color never --message-format=json -- -D warnings > "$env:RUNNER_TEMP/localweb-clippy.jsonl"
+        run: cargo clippy --workspace --all-targets --color never --message-format=json -- -D warnings > "$env:RUNNER_TEMP/leamp-clippy.jsonl"
       - name: Report native Rust diagnostics
         if: always()
-        run: python .github/ci/report-rust-diagnostics.py "$env:RUNNER_TEMP/localweb-clippy.jsonl"
+        run: python .github/ci/report-rust-diagnostics.py "$env:RUNNER_TEMP/leamp-clippy.jsonl"
       - name: Run Windows workspace regressions
         id: windows-tests
         if: ${{ !cancelled() }}
         run: |
-          cargo test --workspace --all-targets --no-fail-fast 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/localweb-tests.log"
+          cargo test --workspace --all-targets --no-fail-fast 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/leamp-tests.log"
           exit $LASTEXITCODE
       - name: Verify Windows manual start and owned shutdown
         timeout-minutes: 10
@@ -137,7 +137,7 @@ jobs:
         run: .github/ci/windows-shell-integration-test.ps1
       - name: Report failing tests
         if: failure() && (steps.windows-tests.outcome == 'failure' || steps.windows-cert-tests.outcome == 'failure')
-        run: python .github/ci/report-failure.py "$env:RUNNER_TEMP/localweb-tests.log"
+        run: python .github/ci/report-failure.py "$env:RUNNER_TEMP/leamp-tests.log"
 
   macos-package:
     name: macOS installer (universal)
@@ -150,10 +150,10 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Check native macOS code quality
-        run: cargo clippy --workspace --all-targets --color never --message-format=json -- -D warnings > "$RUNNER_TEMP/localweb-clippy.jsonl"
+        run: cargo clippy --workspace --all-targets --color never --message-format=json -- -D warnings > "$RUNNER_TEMP/leamp-clippy.jsonl"
       - name: Report native Rust diagnostics
         if: always()
-        run: python3 .github/ci/report-rust-diagnostics.py "$RUNNER_TEMP/localweb-clippy.jsonl"
+        run: python3 .github/ci/report-rust-diagnostics.py "$RUNNER_TEMP/leamp-clippy.jsonl"
       - name: Run macOS workspace regressions
         run: cargo test --workspace --all-targets
       - name: Build universal release binaries
@@ -161,22 +161,22 @@ jobs:
           cargo build --release --workspace --target aarch64-apple-darwin
           cargo build --release --workspace --target x86_64-apple-darwin
           mkdir -p target/universal/release
-          for binary in localweb localwebd localweb-gateway localweb-helper localweb-gui localweb-mcp; do
+          for binary in leamp leampd leamp-gateway leamp-helper leamp-gui leamp-mcp; do
             lipo -create \
               "target/aarch64-apple-darwin/release/$binary" \
               "target/x86_64-apple-darwin/release/$binary" \
               -output "target/universal/release/$binary"
           done
-          file target/universal/release/localweb | grep -q "universal binary"
+          file target/universal/release/leamp | grep -q "universal binary"
       - name: Smoke the universal binaries
         run: bash scripts/macos-smoke.sh target/universal/release
       - name: Build the installer
         env:
-          LOCALWEB_BIN_DIR: target/universal/release
+          LEAMP_BIN_DIR: target/universal/release
         run: sh packaging/macos/build-pkg.sh
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: localweb-macos-universal
+          name: leamp-macos-universal
           path: dist/*.pkg
           if-no-files-found: error
 
@@ -211,19 +211,19 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: localweb-ubuntu-amd64
+          name: leamp-ubuntu-amd64
           path: release-files/ubuntu
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: localweb-arch-omarchy-amd64
+          name: leamp-arch-omarchy-amd64
           path: release-files/arch
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: localweb-macos-universal
+          name: leamp-macos-universal
           path: release-files/macos
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: localweb-windows-amd64
+          name: leamp-windows-amd64
           path: release-files/windows
       - name: Verify required checks for the source commit
         env:
@@ -248,6 +248,6 @@ jobs:
           Path('SHA256SUMS').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(packages)))
           PY
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "Local Web $version" --notes-file CHANGELOG.md
+            gh release create "$TAG" --verify-tag --title "LEAMP $version" --notes-file CHANGELOG.md
           fi
           gh release upload "$TAG" release-files/*/*.deb release-files/*/*.pkg.tar.zst release-files/*/*.pkg release-files/*/*.zip SHA256SUMS

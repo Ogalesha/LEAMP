@@ -1,0 +1,15 @@
+[Unit]
+Description=LEAMP user daemon
+Documentation=file:/usr/share/doc/leamp/README.md
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/leamp/leampd
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

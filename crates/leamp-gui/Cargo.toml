@@ -1,0 +1,33 @@
+[package]
+name = "leamp-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Native desktop client for LEAMP"
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+# Opens the window, saves one frame to $EFRAME_SCREENSHOT_TO and exits.
+screenshot = ["eframe/__screenshot"]
+
+[lints]
+workspace = true
+
+[dependencies]
+eframe.workspace = true
+image.workspace = true
+leamp-core.workspace = true
+mimalloc.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tray-icon.workspace = true
+
+[dev-dependencies]
+skrifa = "0.42"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

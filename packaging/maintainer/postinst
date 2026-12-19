@@ -4,7 +4,10 @@ set -e
 case "${1:-}" in
     configure)
         if command -v setcap >/dev/null 2>&1; then
-            setcap cap_net_bind_service=+ep /usr/lib/localweb/localweb-gateway || true
+            setcap cap_net_bind_service=+ep /usr/lib/leamp/leamp-gateway || true
+            if [ -e /usr/lib/localweb/localweb-gateway ]; then
+                setcap -r /usr/lib/localweb/localweb-gateway 2>/dev/null || true
+            fi
         fi
         if command -v update-desktop-database >/dev/null 2>&1; then
             update-desktop-database /usr/share/applications 2>/dev/null || true
@@ -16,4 +19,3 @@ case "${1:-}" in
 esac
 
 exit 0
-

@@ -2,15 +2,15 @@
 set -eu
 
 workspace=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-runtime_root=${LOCALWEB_RUNTIME_ROOT:-$workspace/packaging/runtime-root}
-version=${LOCALWEB_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$workspace/Cargo.toml" | head -1)}
+runtime_root=${LEAMP_RUNTIME_ROOT:-${LOCALWEB_RUNTIME_ROOT:-$workspace/packaging/runtime-root}}
+version=${LEAMP_VERSION:-${LOCALWEB_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$workspace/Cargo.toml" | head -1)}}
 [ -n "$version" ] || {
-    echo "Could not determine the Local Web version from Cargo.toml" >&2
+    echo "Could not determine the LEAMP version from Cargo.toml" >&2
     exit 2
 }
 architecture=$(dpkg --print-architecture)
 [ "$architecture" = amd64 ] || {
-    echo "The initial Local Web package supports amd64 only" >&2
+    echo "The initial LEAMP package supports amd64 only" >&2
     exit 2
 }
 
@@ -51,55 +51,67 @@ done
 
 cargo build --manifest-path "$workspace/Cargo.toml" --workspace --release --locked
 
-stage=$(mktemp -d /tmp/localweb-deb.XXXXXX)
+stage=$(mktemp -d /tmp/leamp-deb.XXXXXX)
 trap 'rm -rf -- "$stage"' EXIT HUP INT TERM
 install -d \
     "$stage/DEBIAN" \
     "$stage/usr/bin" \
-    "$stage/usr/lib/localweb" \
+    "$stage/usr/lib/leamp" \
     "$stage/usr/lib/systemd/user" \
     "$stage/usr/share/applications" \
     "$stage/usr/share/icons" \
     "$stage/usr/share/polkit-1/actions" \
-    "$stage/usr/share/doc/localweb"
+    "$stage/usr/share/doc/leamp"
 
-for binary in localweb localwebd localweb-gateway localweb-helper localweb-gui localweb-mcp; do
-    install -m 0755 "$workspace/target/release/$binary" "$stage/usr/lib/localweb/$binary"
-    ln -s "../lib/localweb/$binary" "$stage/usr/bin/$binary"
+for binary in leamp leampd leamp-gateway leamp-helper leamp-gui leamp-mcp; do
+    install -m 0755 "$workspace/target/release/$binary" "$stage/usr/lib/leamp/$binary"
+    ln -s "../lib/leamp/$binary" "$stage/usr/bin/$binary"
+done
+# Temporary compatibility aliases for scripts written before the rename.
+for link in \
+    localweb=leamp \
+    localwebd=leampd \
+    localweb-gateway=leamp-gateway \
+    localweb-helper=leamp-helper \
+    localweb-gui=leamp-gui \
+    localweb-mcp=leamp-mcp; do
+    ln -s "../lib/leamp/${link#*=}" "$stage/usr/bin/${link%%=*}"
 done
 
-cp -a "$runtime_root" "$stage/usr/lib/localweb/runtime"
-install -m 0644 "$workspace/packaging/systemd/localwebd.service" "$stage/usr/lib/systemd/user/localwebd.service"
-install -m 0644 "$workspace/packaging/polkit/io.localweb.helper.policy" "$stage/usr/share/polkit-1/actions/io.localweb.helper.policy"
-install -m 0644 "$workspace/packaging/desktop/io.localweb.localweb.desktop" "$stage/usr/share/applications/io.localweb.localweb.desktop"
+cp -a "$runtime_root" "$stage/usr/lib/leamp/runtime"
+install -m 0644 "$workspace/packaging/systemd/leampd.service" "$stage/usr/lib/systemd/user/leampd.service"
+install -m 0644 "$workspace/packaging/polkit/io.leamp.helper.policy" "$stage/usr/share/polkit-1/actions/io.leamp.helper.policy"
+install -m 0644 "$workspace/packaging/desktop/io.leamp.leamp.desktop" "$stage/usr/share/applications/io.leamp.leamp.desktop"
 sh "$workspace/scripts/install-hicolor-icons.sh" "$workspace/assets/brand" "$stage/usr/share/icons/hicolor"
-install -m 0644 "$workspace/README.md" "$stage/usr/share/doc/localweb/README.md"
-install -m 0644 "$workspace/ARCHITECTURE.md" "$stage/usr/share/doc/localweb/ARCHITECTURE.md"
-install -m 0644 "$workspace/SECURITY.md" "$stage/usr/share/doc/localweb/SECURITY.md"
+install -m 0644 "$workspace/README.md" "$stage/usr/share/doc/leamp/README.md"
+install -m 0644 "$workspace/ARCHITECTURE.md" "$stage/usr/share/doc/leamp/ARCHITECTURE.md"
+install -m 0644 "$workspace/SECURITY.md" "$stage/usr/share/doc/leamp/SECURITY.md"
 install -m 0755 "$workspace/packaging/maintainer/postinst" "$stage/DEBIAN/postinst"
 install -m 0755 "$workspace/packaging/maintainer/prerm" "$stage/DEBIAN/prerm"
 install -m 0755 "$workspace/packaging/maintainer/postrm" "$stage/DEBIAN/postrm"
 
 installed_size=$(du -sk "$stage/usr" | awk '{print $1}')
 cat > "$stage/DEBIAN/control" <<EOF
-Package: localweb
+Package: leamp
 Version: $version
 Architecture: amd64
-Maintainer: Local Web <maintainers@localweb.invalid>
+Maintainer: LEAMP <maintainers@leamp.invalid>
 Section: devel
 Priority: optional
 Installed-Size: $installed_size
+Conflicts: localweb
+Replaces: localweb
 Depends: libc6 (>= 2.42), libgcc-s1, systemd, polkitd, ca-certificates, libcap2-bin, libnss3-tools, libx11-6, libxcb1, libxkbcommon0, libwayland-client0, libegl1, libgl1, xdg-utils
-Description: Native local web development environment
- Local Web bundles nginx, Apache, PHP, Composer, MariaDB, MySQL, PostgreSQL,
+Description: Native LEAMP development environment
+ LEAMP bundles nginx, Apache, PHP, Composer, MariaDB, MySQL, PostgreSQL,
  Redis, Node.js with npm/npx, and Mailpit.
  It runs projects as hardened user services without containers or virtual machines.
 EOF
 
 source_date_epoch=${SOURCE_DATE_EPOCH:-0}
 find "$stage" -print0 | xargs -0 touch -h -d "@$source_date_epoch"
-dist_dir=${LOCALWEB_DIST_DIR:-$workspace/dist}
+dist_dir=${LEAMP_DIST_DIR:-${LOCALWEB_DIST_DIR:-$workspace/dist}}
 install -d "$dist_dir"
-package="$dist_dir/localweb_${version}_amd64.deb"
+package="$dist_dir/leamp_${version}_amd64.deb"
 dpkg-deb --root-owner-group --build "$stage" "$package"
 echo "$package"

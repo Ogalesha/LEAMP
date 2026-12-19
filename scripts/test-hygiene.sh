@@ -2,7 +2,7 @@
 # Verify secret detection in an isolated repository, including leading '-'.
 set -euo pipefail
 workspace=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-fixture=$(mktemp -d /tmp/localweb-hygiene.XXXXXX)
+fixture=$(mktemp -d /tmp/leamp-hygiene.XXXXXX)
 trap 'rm -rf -- "$fixture"' EXIT
 cd "$fixture"
 git -c init.defaultBranch=main init -q

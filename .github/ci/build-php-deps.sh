@@ -17,7 +17,7 @@ if [ ! -f "$root/libxml/lib/pkgconfig/libxml-2.0.pc" ]; then
     (
         cd "$root/xml-source"
         CFLAGS="-O2 -fPIC -Wno-error=incompatible-pointer-types" ./configure --prefix="$root/libxml" --without-python --without-lzma --without-icu
-        make -j "${LOCALWEB_BUILD_JOBS:-2}"
+        make -j "${LEAMP_BUILD_JOBS:-${LOCALWEB_BUILD_JOBS:-2}}"
         make install
     )
 fi
@@ -29,7 +29,7 @@ if [ ! -f "$root/openssl/lib/pkgconfig/openssl.pc" ]; then
     (
         cd "$root/ssl-source"
         ./config --prefix="$root/openssl" --openssldir=/etc/ssl shared no-tests
-        make -j "${LOCALWEB_BUILD_JOBS:-2}"
+        make -j "${LEAMP_BUILD_JOBS:-${LOCALWEB_BUILD_JOBS:-2}}"
         make install_sw
     )
 fi

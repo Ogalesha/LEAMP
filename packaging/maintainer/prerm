@@ -1,6 +1,33 @@
 #!/bin/sh
 set -e
 
+remove_ca_nicknames() {
+    registry_root=$1
+    [ -x /usr/bin/certutil ] || return 0
+    for registry in "$registry_root"/users/*.paths; do
+        [ -f "$registry" ] || continue
+        uid=${registry##*/}
+        uid=${uid%.paths}
+        case "$uid" in
+            *[!0-9]*|'') continue ;;
+        esac
+        user=$(getent passwd "$uid" | cut -d: -f1)
+        user_home=$(getent passwd "$uid" | cut -d: -f6)
+        [ -n "$user" ] && [ -n "$user_home" ] || continue
+        for database in "$user_home/.pki/nssdb" "$user_home/.local/share/pki/nssdb"; do
+            [ -f "$database/cert9.db" ] || continue
+            for common_name in \
+                "LEAMP Development CA" \
+                "Local Web Development CA" \
+                "LocalWeb Development CA"; do
+                runuser -u "$user" -- /usr/bin/certutil \
+                    -D -d "sql:$database" \
+                    -n "$common_name" 2>/dev/null || true
+            done
+        done
+    done
+}
+
 case "${1:-}" in
     remove|deconfigure)
         for runtime_dir in /run/user/[0-9]*; do
@@ -10,28 +37,32 @@ case "${1:-}" in
             [ -n "$user" ] || continue
             [ -S "$runtime_dir/bus" ] || continue
 
-            units=$(runuser -u "$user" -- env \
-                XDG_RUNTIME_DIR="$runtime_dir" \
-                DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
-                systemctl --user list-units --all --type=service --plain --no-legend 'localweb-*' 2>/dev/null \
-                | awk '{print $1}')
-            if [ -n "$units" ]; then
+            for prefix in leamp- localweb-; do
+                units=$(runuser -u "$user" -- env \
+                    XDG_RUNTIME_DIR="$runtime_dir" \
+                    DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
+                    systemctl --user list-units --all --type=service --plain --no-legend "${prefix}*" 2>/dev/null \
+                    | awk '{print $1}')
+                if [ -n "$units" ]; then
+                    runuser -u "$user" -- env \
+                        XDG_RUNTIME_DIR="$runtime_dir" \
+                        DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
+                        systemctl --user stop $units 2>/dev/null || true
+                fi
+            done
+            for unit in leampd.service localwebd.service; do
                 runuser -u "$user" -- env \
                     XDG_RUNTIME_DIR="$runtime_dir" \
                     DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
-                    systemctl --user stop $units 2>/dev/null || true
-            fi
-            runuser -u "$user" -- env \
-                XDG_RUNTIME_DIR="$runtime_dir" \
-                DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
-                systemctl --user disable --now localwebd.service 2>/dev/null || true
+                    systemctl --user disable --now "$unit" 2>/dev/null || true
+            done
         done
 
         for process in /proc/[0-9]*; do
             [ -e "$process/exe" ] || continue
             executable=$(readlink "$process/exe" 2>/dev/null || true)
             case "$executable" in
-                /usr/lib/localweb/*)
+                /usr/lib/leamp/*|/usr/lib/localweb/*)
                     kill -TERM "${process##*/}" 2>/dev/null || true
                     ;;
             esac
@@ -41,47 +72,37 @@ case "${1:-}" in
             [ -e "$process/exe" ] || continue
             executable=$(readlink "$process/exe" 2>/dev/null || true)
             case "$executable" in
-                /usr/lib/localweb/*)
+                /usr/lib/leamp/*|/usr/lib/localweb/*)
                     kill -KILL "${process##*/}" 2>/dev/null || true
                     ;;
             esac
         done
 
+        if [ -x /usr/lib/leamp/leamp-helper ]; then
+            if ! DPKG_MAINTSCRIPT_PACKAGE=leamp DPKG_MAINTSCRIPT_NAME=prerm \
+                /usr/lib/leamp/leamp-helper package-remove; then
+                echo "warning: LEAMP system integration cleanup was incomplete" >&2
+            fi
+        fi
         if [ -x /usr/lib/localweb/localweb-helper ]; then
             if ! DPKG_MAINTSCRIPT_PACKAGE=localweb DPKG_MAINTSCRIPT_NAME=prerm \
                 /usr/lib/localweb/localweb-helper package-remove; then
-                echo "warning: Local Web system integration cleanup was incomplete" >&2
+                echo "warning: legacy Local Web system integration cleanup was incomplete" >&2
             fi
         fi
 
-        if command -v setcap >/dev/null 2>&1 && [ -e /usr/lib/localweb/localweb-gateway ]; then
-            setcap -r /usr/lib/localweb/localweb-gateway 2>/dev/null || true
+        if command -v setcap >/dev/null 2>&1; then
+            if [ -e /usr/lib/leamp/leamp-gateway ]; then
+                setcap -r /usr/lib/leamp/leamp-gateway 2>/dev/null || true
+            fi
+            if [ -e /usr/lib/localweb/localweb-gateway ]; then
+                setcap -r /usr/lib/localweb/localweb-gateway 2>/dev/null || true
+            fi
         fi
 
-        if [ -x /usr/bin/certutil ]; then
-            for registry in /var/lib/localweb/users/*.paths; do
-                [ -f "$registry" ] || continue
-                uid=${registry##*/}
-                uid=${uid%.paths}
-                case "$uid" in
-                    *[!0-9]*|'') continue ;;
-                esac
-                user=$(getent passwd "$uid" | cut -d: -f1)
-                user_home=$(getent passwd "$uid" | cut -d: -f6)
-                [ -n "$user" ] || continue
-                for database in "$user_home/.pki/nssdb" "$user_home/.local/share/pki/nssdb"; do
-                    [ -f "$database/cert9.db" ] || continue
-                    runuser -u "$user" -- /usr/bin/certutil \
-                        -D -d "sql:$database" \
-                        -n "Local Web Development CA" 2>/dev/null || true
-                    runuser -u "$user" -- /usr/bin/certutil \
-                        -D -d "sql:$database" \
-                        -n "LocalWeb Development CA" 2>/dev/null || true
-                done
-            done
-        fi
+        remove_ca_nicknames /var/lib/leamp
+        remove_ca_nicknames /var/lib/localweb
         ;;
 esac
 
 exit 0
-

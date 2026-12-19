@@ -11,26 +11,26 @@ function Invoke-Cli([string[]]$arguments) {
     $output = & $script:cli @arguments 2>&1
     $code = $LASTEXITCODE
     if ($code -ne 0) {
-        throw ('localweb {0} exited {1}: {2}' -f ($arguments -join ' '), $code, (($output | Out-String).Trim()))
+        throw ('leamp {0} exited {1}: {2}' -f ($arguments -join ' '), $code, (($output | Out-String).Trim()))
     }
     return (($output | Out-String).Trim())
 }
 
-& cargo build -p localweb-cli
+& cargo build -p leamp-cli
 if ($LASTEXITCODE -ne 0) {
     Write-Host '::error title=Windows shell integration (build)::Could not build the CLI.'
     throw 'Could not build the CLI.'
 }
 
-$script:cli = (Resolve-Path target/debug/localweb.exe).Path
-$root = Join-Path $env:RUNNER_TEMP ('localweb-shell-' + [guid]::NewGuid())
+$script:cli = (Resolve-Path target/debug/leamp.exe).Path
+$root = Join-Path $env:RUNNER_TEMP ('leamp-shell-' + [guid]::NewGuid())
 $previousData = $env:LOCALAPPDATA
 $previousProcessPath = $env:PATH
 $previousUserPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
 New-Item -ItemType Directory -Path $root | Out-Null
 try {
     $env:LOCALAPPDATA = Join-Path $root 'data'
-    $shimDir = Join-Path $env:LOCALAPPDATA 'Local Web\data\bin'
+    $shimDir = Join-Path $env:LOCALAPPDATA 'LEAMP\data\bin'
     $tools = @('php', 'composer', 'node', 'npm', 'npx')
 
     $status = Invoke-Cli @('integration', 'status')
@@ -45,7 +45,7 @@ try {
             throw "install did not create $shim"
         }
         $body = Get-Content -Raw $shim
-        if ($body -notmatch 'Local Web shell integration') {
+        if ($body -notmatch 'LEAMP shell integration') {
             throw "unmarked shim $shim"
         }
         if ($body -notmatch " shim $tool -- ") {
