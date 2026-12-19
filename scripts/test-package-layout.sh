@@ -57,12 +57,13 @@ for installed in \
     ./usr/share/applications/io.leamp.leamp.desktop \
     ./usr/share/polkit-1/actions/io.leamp.helper.policy \
     ./usr/bin/leamp \
-    ./usr/bin/localweb \
-    ./usr/bin/leamp-mcp \
-    ./usr/bin/localweb-mcp; do
+    ./usr/bin/leamp-mcp; do
     dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx "$installed" >/dev/null
 done
-dpkg-deb --fsys-tarfile "$package" | tar -tvf - | grep -F './usr/bin/localweb -> ../lib/leamp/leamp' >/dev/null
+if dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -E '^\./usr/bin/localweb' >/dev/null; then
+    echo "The package must not install legacy localweb commands" >&2
+    exit 1
+fi
 for icon in "$workspace"/assets/brand/hicolor/*/apps/io.leamp.leamp.png; do
     relative=${icon#"$workspace/assets/brand/hicolor/"}
     dpkg-deb --fsys-tarfile "$package" | tar -tf - | grep -Fx "./usr/share/icons/hicolor/$relative" >/dev/null

@@ -45,8 +45,6 @@ for binary in leamp leampd leamp-gateway leamp-helper leamp-mcp; do
     install -m 0755 "$bin_dir/$binary" "$stage/usr/local/libexec/leamp/$binary"
 done
 ln -s ../libexec/leamp/leamp "$stage/usr/local/bin/leamp"
-# Temporary compatibility alias for scripts written before the rename.
-ln -s ../libexec/leamp/leamp "$stage/usr/local/bin/localweb"
 install -m 0755 "$workspace/packaging/macos/uninstall.sh" "$stage/usr/local/bin/leamp-uninstall"
 
 app="$stage/Applications/LEAMP.app"

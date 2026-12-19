@@ -41,13 +41,6 @@ package() {
     install -m 0755 "target/release/$binary" "$pkgdir/usr/lib/leamp/$binary"
     ln -s "../lib/leamp/$binary" "$pkgdir/usr/bin/$binary"
   done
-  # Temporary compatibility aliases for scripts written before the rename.
-  ln -s "../lib/leamp/leamp" "$pkgdir/usr/bin/localweb"
-  ln -s "../lib/leamp/leampd" "$pkgdir/usr/bin/localwebd"
-  ln -s "../lib/leamp/leamp-gateway" "$pkgdir/usr/bin/localweb-gateway"
-  ln -s "../lib/leamp/leamp-helper" "$pkgdir/usr/bin/localweb-helper"
-  ln -s "../lib/leamp/leamp-gui" "$pkgdir/usr/bin/localweb-gui"
-  ln -s "../lib/leamp/leamp-mcp" "$pkgdir/usr/bin/localweb-mcp"
   cp -a packaging/runtime-root "$pkgdir/usr/lib/leamp/runtime"
   install -m 0644 packaging/systemd/leampd.service "$pkgdir/usr/lib/systemd/user/leampd.service"
   install -m 0644 packaging/polkit/io.leamp.helper.policy "$pkgdir/usr/share/polkit-1/actions/io.leamp.helper.policy"

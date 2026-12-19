@@ -67,16 +67,6 @@ for binary in leamp leampd leamp-gateway leamp-helper leamp-gui leamp-mcp; do
     install -m 0755 "$workspace/target/release/$binary" "$stage/usr/lib/leamp/$binary"
     ln -s "../lib/leamp/$binary" "$stage/usr/bin/$binary"
 done
-# Temporary compatibility aliases for scripts written before the rename.
-for link in \
-    localweb=leamp \
-    localwebd=leampd \
-    localweb-gateway=leamp-gateway \
-    localweb-helper=leamp-helper \
-    localweb-gui=leamp-gui \
-    localweb-mcp=leamp-mcp; do
-    ln -s "../lib/leamp/${link#*=}" "$stage/usr/bin/${link%%=*}"
-done
 
 cp -a "$runtime_root" "$stage/usr/lib/leamp/runtime"
 install -m 0644 "$workspace/packaging/systemd/leampd.service" "$stage/usr/lib/systemd/user/leampd.service"
