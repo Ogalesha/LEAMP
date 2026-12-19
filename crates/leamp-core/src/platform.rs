@@ -577,7 +577,7 @@ fn macos_trust() -> Result<()> {
                 if fs::rename(legacy, &current).is_ok() {
                     certificate = current;
                 } else {
-                    certificate = legacy.clone();
+                    certificate.clone_from(legacy);
                 }
                 break;
             }
