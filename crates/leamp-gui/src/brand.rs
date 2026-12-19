@@ -1,7 +1,7 @@
-//! `LEAMP` brand assets: the desktop/window icon and the horizontal logo.
+//! `LEAMP` brand assets: the desktop/window icon and the mark-only logo.
 //!
 //! The PNG is the desktop and window icon on Linux and macOS. Windows uses the
-//! multi-size ICO for the window and taskbar icon. The horizontal logo is shown
+//! multi-size ICO for the window and taskbar icon. The mark-only logo is shown
 //! in Settings and in the repository README.
 
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
@@ -46,7 +46,7 @@ pub fn icon_texture(context: &egui::Context) -> Option<TextureHandle> {
     Some(context.load_texture("leamp-icon", color_image(&image), TextureOptions::LINEAR))
 }
 
-/// Loads the horizontal logo texture used in Settings.
+/// Loads the mark-only logo texture used in Settings.
 #[must_use]
 pub fn logo_texture(context: &egui::Context) -> Option<TextureHandle> {
     let image = decode(LOGO_PNG, UI_LOGO_WIDTH)?;
@@ -69,7 +69,7 @@ pub fn app_icon(ui: &mut egui::Ui, texture: Option<&TextureHandle>, size: f32) {
     }
 }
 
-/// Draws the horizontal logo at the requested width, preserving its aspect
+/// Draws the mark-only logo at the requested width, preserving its aspect
 /// ratio. Does nothing when the texture is unavailable.
 pub fn logo(ui: &mut egui::Ui, texture: Option<&TextureHandle>, width: f32) {
     let Some(texture) = texture else {

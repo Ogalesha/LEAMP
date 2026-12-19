@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/leamp-logo.png" alt="LEAMP" width="420">
+  <img src="assets/brand/leamp-logo.png" alt="LEAMP" width="220">
 </p>
 
 # LEAMP
