@@ -239,15 +239,5 @@ jobs:
           test "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           test "v$version" = "$TAG"
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          root = Path('release-files')
-          packages = [p for p in root.rglob('*') if p.is_file() and p.name.endswith(('.deb', '.pkg.tar.zst', '.pkg', '.zip'))]
-          assert len(packages) == 4, packages
-          Path('SHA256SUMS').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(packages)))
-          PY
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "LEAMP $version" --notes-file CHANGELOG.md
-          fi
-          gh release upload "$TAG" release-files/*/*.deb release-files/*/*.pkg.tar.zst release-files/*/*.pkg release-files/*/*.zip SHA256SUMS
+          python3 scripts/sync-stable-release.py --version "$version" --tag "$TAG" \
+            --source release-files --notes CHANGELOG.md --create

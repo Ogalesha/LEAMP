@@ -76,3 +76,13 @@ jobs:
           BUILD_SHA: ${{ steps.build.outputs.sha }}
           BUILD_RUN_ID: ${{ steps.build.outputs.run_id }}
         run: python3 scripts/publish-downloads.py publish
+      - name: Normalize rolling release title
+        if: steps.build.outputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit rolling --repo "$GITHUB_REPOSITORY" --title "LEAMP — latest verified build"
+      - name: Synchronize stable release branding
+        if: steps.build.outputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/sync-stable-release.py --source release-files --notes CHANGELOG.md
