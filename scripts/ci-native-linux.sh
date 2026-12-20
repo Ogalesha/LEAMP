@@ -138,6 +138,16 @@ wlroots_smoke() {
     test -s "$screenshot"
 }
 
+ci_runtime_link() {
+    sudo mkdir -p /usr/lib/leamp
+    sudo ln -s "$PWD/packaging/runtime-root" /usr/lib/leamp/runtime
+}
+
+ci_runtime_unlink() {
+    sudo rm -f /usr/lib/leamp/runtime
+    sudo rmdir /usr/lib/leamp 2>/dev/null || true
+}
+
 run_step ci-inputs source scripts/ci-inputs.sh
 run_step cargo-fmt cargo fmt --all --check
 run_step cargo-clippy cargo clippy --workspace --all-targets -- -D warnings
@@ -146,7 +156,11 @@ run_step stage-runtime sh scripts/stage-runtime.sh
 export LD_LIBRARY_PATH="$PWD/packaging/runtime-root/lib"
 run_step verify-runtime python3 scripts/verify-runtime.py packaging/runtime-root --all-php
 run_step cargo-test cargo test --workspace
+trap ci_runtime_unlink EXIT
+run_step native-runtime-link ci_runtime_link
 run_step native-unit-tests env LEAMP_RUNTIME_ROOT="$PWD/packaging/runtime-root" cargo test -p leamp-daemon -- --ignored
+run_step native-runtime-unlink ci_runtime_unlink
+trap - EXIT
 run_step gui-smoke gui_smoke
 run_step wayland-smoke wayland_smoke
 run_step wlroots-smoke wlroots_smoke

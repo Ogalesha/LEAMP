@@ -4,6 +4,14 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.8] - 2026-12-20
+
+### Fixed
+
+- Native Linux CI stages the bundled runtime at its installed path while the
+  pre-install PHP 8.4 and PostgreSQL tests run, and the runtime diagnostics
+  build without warnings on macOS and Windows.
+
 ## [0.1.7] - 2026-12-20
 
 ### Changed

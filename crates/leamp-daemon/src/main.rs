@@ -2671,23 +2671,24 @@ fn runtime_diagnostics() -> Vec<Diagnostic> {
 
 fn runtime_diagnostics_for(runtime: &RuntimeLayout) -> Vec<Diagnostic> {
     let mut checks = Vec::new();
-    let mut php_versions = vec!["8.5".to_owned()];
     #[cfg(any(target_os = "macos", windows))]
-    checks.push(Diagnostic {
-        level: "OK".into(),
-        check: "runtime source".into(),
-        detail: if cfg!(windows) {
-            "Native tools from Scoop, Chocolatey or PATH"
-        } else {
-            "Homebrew-managed native tools"
-        }
-        .into(),
-        fix: None,
-    });
+    let php_versions = {
+        checks.push(Diagnostic {
+            level: "OK".into(),
+            check: "runtime source".into(),
+            detail: if cfg!(windows) {
+                "Native tools from Scoop, Chocolatey or PATH"
+            } else {
+                "Homebrew-managed native tools"
+            }
+            .into(),
+            fix: None,
+        });
+        vec!["8.5".to_owned()]
+    };
     #[cfg(not(any(target_os = "macos", windows)))]
-    match runtime.manifest() {
+    let php_versions = match runtime.manifest() {
         Ok(manifest) => {
-            php_versions = manifest_php_versions(&manifest);
             checks.push(Diagnostic {
                 level: "OK".into(),
                 check: "runtime source".into(),
@@ -2698,14 +2699,18 @@ fn runtime_diagnostics_for(runtime: &RuntimeLayout) -> Vec<Diagnostic> {
                 ),
                 fix: None,
             });
+            manifest_php_versions(&manifest)
         }
-        Err(error) => checks.push(Diagnostic {
-            level: "ERROR".into(),
-            check: "runtime source".into(),
-            detail: error.to_string(),
-            fix: Some("Reinstall the complete LEAMP package".into()),
-        }),
-    }
+        Err(error) => {
+            checks.push(Diagnostic {
+                level: "ERROR".into(),
+                check: "runtime source".into(),
+                detail: error.to_string(),
+                fix: Some("Reinstall the complete LEAMP package".into()),
+            });
+            vec!["8.5".to_owned()]
+        }
+    };
     checks.push(availability_diagnostic(
         "nginx",
         runtime.nginx().map(|_| ()),
