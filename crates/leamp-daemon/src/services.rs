@@ -435,25 +435,13 @@ impl Services<'_> {
 
     fn require_php_module(&self, version: &str, module: &str) -> Result<()> {
         let (php, _) = self.php_binaries(version)?;
-        let runtime = RuntimeLayout::discover();
-        let mut command = Command::new(&php);
-        command
-            .arg("-m")
-            .env("LD_LIBRARY_PATH", runtime.library_path());
-        if let Some(ini) = self.php_ini(version) {
-            command.arg("-n").arg("-c").arg(ini);
-        }
-        let output = command.output()?;
-        if output.status.success()
-            && String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .any(|loaded| loaded.trim() == module)
-        {
-            return Ok(());
-        }
-        Err(LeampError::RuntimeNotInstalled(format!(
-            "PHP {version} lacks the {module} extension"
-        )))
+        check_php_extension(
+            &php,
+            &RuntimeLayout::discover(),
+            self.php_ini(version).as_deref(),
+            version,
+            module,
+        )
     }
 
     #[cfg_attr(
@@ -1564,6 +1552,55 @@ fn fpm_matches_version(fpm: &Path, version: &str) -> bool {
         })
 }
 
+fn check_php_extension(
+    php: &Path,
+    runtime: &RuntimeLayout,
+    ini: Option<&Path>,
+    version: &str,
+    module: &str,
+) -> Result<()> {
+    let mut command = Command::new(php);
+    command.env("LD_LIBRARY_PATH", runtime.library_path());
+    if let Some(ini) = ini {
+        // PHP processes historical options in order; `-m` must follow the
+        // configuration flags or it lists modules before loading php.ini.
+        command.arg("-n").arg("-c").arg(ini);
+    }
+    let output = command.arg("-m").output()?;
+    php_module_check(
+        version,
+        module,
+        output.status.success(),
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+    )
+}
+
+fn php_module_check(
+    version: &str,
+    module: &str,
+    success: bool,
+    stdout: &str,
+    stderr: &str,
+) -> Result<()> {
+    if let Some(line) = stderr.lines().map(str::trim).find(|line| !line.is_empty()) {
+        return Err(LeampError::RuntimeNotInstalled(format!(
+            "PHP {version} configuration failed to load: {line}"
+        )));
+    }
+    if !success {
+        return Err(LeampError::RuntimeNotInstalled(format!(
+            "PHP {version} could not run to check the {module} extension"
+        )));
+    }
+    if stdout.lines().any(|line| line.trim() == module) {
+        return Ok(());
+    }
+    Err(LeampError::RuntimeNotInstalled(format!(
+        "PHP {version} lacks the {module} extension"
+    )))
+}
+
 fn postgres_provision_sql(secrets: &ProjectSecrets) -> Result<String> {
     validate_sql_identifier(&secrets.database_name)?;
     validate_sql_identifier(&secrets.database_user)?;
@@ -1992,6 +2029,55 @@ mod tests {
         validate_sql_identifier("shop_2026").unwrap();
         validate_sql_identifier("9shop").unwrap_err();
         validate_sql_identifier("shop`; DROP DATABASE mysql;--").unwrap_err();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn php_module_check_loads_the_supplied_configuration() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let root = std::env::temp_dir().join(format!("lw-php-check-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let php = root.join("php");
+        fs::write(
+            &php,
+            "#!/bin/sh\nif [ \"$1\" = \"-n\" ] && [ \"$2\" = \"-c\" ] && [ -f \"$3\" ] && [ \"$4\" = \"-m\" ]; then\n printf 'PDO\\nredis\\n'\nelse\n printf 'PDO\\n'\nfi\n",
+        )
+        .unwrap();
+        fs::set_permissions(&php, fs::Permissions::from_mode(0o700)).unwrap();
+        let ini = root.join("php.ini");
+        fs::write(&ini, "extension=redis.so\n").unwrap();
+        let runtime = RuntimeLayout::from_root(root.clone());
+        check_php_extension(&php, &runtime, Some(&ini), "8.4", "redis").unwrap();
+        let error = check_php_extension(&php, &runtime, None, "8.4", "redis")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("lacks the redis extension"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn php_module_check_surfaces_startup_failures() {
+        let warning = php_module_check(
+            "8.4",
+            "pdo_pgsql",
+            true,
+            "PDO\npdo_pgsql\n",
+            "PHP Warning: PHP Startup: Unable to load dynamic library 'redis.so'\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(warning.contains("PHP 8.4 configuration failed to load"));
+        assert!(warning.contains("redis.so"));
+        php_module_check("8.4", "pdo_pgsql", true, "PDO\npdo_pgsql\n", "").unwrap();
+        let missing = php_module_check("8.4", "redis", true, "PDO\n", "")
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("lacks the redis extension"));
+        let failed = php_module_check("8.4", "pdo_pgsql", false, "", "")
+            .unwrap_err()
+            .to_string();
+        assert!(failed.contains("could not run"));
     }
 
     #[test]

@@ -2666,8 +2666,12 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
 }
 
 fn runtime_diagnostics() -> Vec<Diagnostic> {
+    runtime_diagnostics_for(&RuntimeLayout::discover())
+}
+
+fn runtime_diagnostics_for(runtime: &RuntimeLayout) -> Vec<Diagnostic> {
     let mut checks = Vec::new();
-    let runtime = RuntimeLayout::discover();
+    let mut php_versions = vec!["8.5".to_owned()];
     #[cfg(any(target_os = "macos", windows))]
     checks.push(Diagnostic {
         level: "OK".into(),
@@ -2681,9 +2685,10 @@ fn runtime_diagnostics() -> Vec<Diagnostic> {
         fix: None,
     });
     #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        match runtime.manifest() {
-            Ok(manifest) => checks.push(Diagnostic {
+    match runtime.manifest() {
+        Ok(manifest) => {
+            php_versions = manifest_php_versions(&manifest);
+            checks.push(Diagnostic {
                 level: "OK".into(),
                 check: "runtime source".into(),
                 detail: format!(
@@ -2692,54 +2697,156 @@ fn runtime_diagnostics() -> Vec<Diagnostic> {
                     manifest.target
                 ),
                 fix: None,
-            }),
-            Err(error) => checks.push(Diagnostic {
-                level: "ERROR".into(),
-                check: "runtime source".into(),
-                detail: error.to_string(),
-                fix: Some("Reinstall the complete LEAMP package".into()),
-            }),
+            });
         }
+        Err(error) => checks.push(Diagnostic {
+            level: "ERROR".into(),
+            check: "runtime source".into(),
+            detail: error.to_string(),
+            fix: Some("Reinstall the complete LEAMP package".into()),
+        }),
     }
-    let runtime_checks = [
-        ("nginx", runtime.nginx().map(|_| ())),
-        ("Apache", runtime.apache().map(|_| ())),
-        (
-            if cfg!(windows) {
-                "PHP 8.5 CLI/CGI"
-            } else {
-                "PHP 8.5 CLI/FPM"
-            },
-            runtime.php("8.5").map(|_| ()),
-        ),
-        ("Composer 2", runtime.composer("2").map(|_| ())),
-        (
-            "Node.js + npm",
-            runtime.node().and(runtime.npm_cli()).map(|_| ()),
-        ),
-        ("MariaDB", runtime.mariadb().map(|_| ())),
-        ("MySQL", runtime.mysql().map(|_| ())),
-        ("PostgreSQL", runtime.postgres().map(|_| ())),
-        ("Redis", runtime.redis().map(|_| ())),
-        ("Mailpit", runtime.mailpit().map(|_| ())),
-    ];
-    for (component, result) in runtime_checks {
-        let exists = result.is_ok();
-        checks.push(Diagnostic {
-            level: if exists { "OK" } else { "ERROR" }.into(),
-            check: component.into(),
-            detail: result.map_or_else(|error| error.to_string(), |()| "available".into()),
-            fix: if exists {
-                None
-            } else {
-                Some(
-                    "Install the missing component (or reinstall the complete LEAMP package)"
-                        .into(),
-                )
-            },
-        });
+    checks.push(availability_diagnostic(
+        "nginx",
+        runtime.nginx().map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "Apache",
+        runtime.apache().map(|_| ()),
+    ));
+    for version in &php_versions {
+        checks.push(php_diagnostic(runtime, version));
     }
+    checks.push(availability_diagnostic(
+        "Composer 2",
+        runtime.composer("2").map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "Node.js + npm",
+        runtime.node().and(runtime.npm_cli()).map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "MariaDB",
+        runtime.mariadb().map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "MySQL",
+        runtime.mysql().map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "PostgreSQL",
+        runtime.postgres().map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "Redis",
+        runtime.redis().map(|_| ()),
+    ));
+    checks.push(availability_diagnostic(
+        "Mailpit",
+        runtime.mailpit().map(|_| ()),
+    ));
     checks
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn manifest_php_versions(manifest: &leamp_core::runtime::RuntimeManifest) -> Vec<String> {
+    let bundled: BTreeSet<&str> = manifest
+        .components
+        .iter()
+        .filter_map(|component| component.name.strip_prefix("php-"))
+        .collect();
+    let versions: Vec<String> = leamp_core::PHP_VERSIONS
+        .iter()
+        .copied()
+        .filter(|version| bundled.contains(version))
+        .map(str::to_owned)
+        .collect();
+    if versions.is_empty() {
+        vec!["8.5".into()]
+    } else {
+        versions
+    }
+}
+
+fn availability_diagnostic(component: &str, result: leamp_core::Result<()>) -> Diagnostic {
+    let available = result.is_ok();
+    Diagnostic {
+        level: if available { "OK" } else { "ERROR" }.into(),
+        check: component.into(),
+        detail: result.map_or_else(|error| error.to_string(), |()| "available".into()),
+        fix: if available {
+            None
+        } else {
+            Some("Install the missing component (or reinstall the complete LEAMP package)".into())
+        },
+    }
+}
+
+fn php_diagnostic(runtime: &RuntimeLayout, version: &str) -> Diagnostic {
+    let label = format!(
+        "PHP {version} {}",
+        if cfg!(windows) { "CLI/CGI" } else { "CLI/FPM" }
+    );
+    let (php, _) = match runtime.php(version) {
+        Ok(binaries) => binaries,
+        Err(error) => return availability_diagnostic(&label, Err(error)),
+    };
+    if let Err(detail) = php_startup_error(runtime, version, &php) {
+        return Diagnostic {
+            level: "ERROR".into(),
+            check: label,
+            detail,
+            fix: Some("Reinstall the complete LEAMP package".into()),
+        };
+    }
+    Diagnostic {
+        level: "OK".into(),
+        check: label,
+        detail: "available".into(),
+        fix: None,
+    }
+}
+
+fn php_startup_error(
+    runtime: &RuntimeLayout,
+    version: &str,
+    php: &std::path::Path,
+) -> std::result::Result<(), String> {
+    let config = runtime.root().join("php").join(version).join("etc/php.ini");
+    if !config.is_file() {
+        #[cfg(any(target_os = "macos", windows))]
+        return Ok(());
+        #[cfg(not(any(target_os = "macos", windows)))]
+        return Err(format!(
+            "PHP configuration is missing: {}",
+            config.display()
+        ));
+    }
+    let output = std::process::Command::new(php)
+        .arg("-n")
+        .arg("-c")
+        .arg(&config)
+        .args(["-r", "exit(0);"])
+        .env("LD_LIBRARY_PATH", runtime.library_path())
+        .output()
+        .map_err(|error| format!("could not start PHP {version}: {error}"))?;
+    if output.status.success() && output.stdout.is_empty() && output.stderr.is_empty() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let message = stderr
+        .lines()
+        .chain(stdout.lines())
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("PHP reported a startup failure");
+    let detail = if message.chars().count() > 180 {
+        format!("{}...", message.chars().take(180).collect::<String>())
+    } else {
+        message.to_owned()
+    };
+    Err(format!("PHP configuration failed to load: {detail}"))
 }
 
 #[cfg(test)]
@@ -3965,6 +4072,162 @@ mod tests {
         assert!(message.contains("compensation failed"));
     }
 
+    #[cfg(not(any(target_os = "macos", windows)))]
+    #[test]
+    fn manifest_php_versions_follows_bundled_components() {
+        let component = |name: &str| leamp_core::runtime::RuntimeComponent {
+            name: name.into(),
+            version: "fixture".into(),
+            provider: "fixture".into(),
+            source: "fixture".into(),
+            sha256: "0".repeat(64),
+        };
+        let manifest = leamp_core::runtime::RuntimeManifest {
+            schema_version: 1,
+            target: "ubuntu-fixture-amd64".into(),
+            built_at: "1970-01-01T00:00:00Z".into(),
+            components: vec![
+                component("php-8.5"),
+                component("php-8.4"),
+                component("php-8.2"),
+                component("nginx"),
+            ],
+        };
+        assert_eq!(
+            manifest_php_versions(&manifest),
+            vec!["8.2".to_owned(), "8.4".to_owned(), "8.5".to_owned()]
+        );
+        let fallback = leamp_core::runtime::RuntimeManifest {
+            components: vec![component("php")],
+            ..manifest
+        };
+        assert_eq!(manifest_php_versions(&fallback), vec!["8.5".to_owned()]);
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    #[test]
+    fn runtime_list_reports_bundled_components() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let base = std::env::temp_dir().join(format!("leamp-diagnostics-{}", uuid::Uuid::new_v4()));
+        let root = base.join("runtime");
+        let touch = |relative: &str| {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"").unwrap();
+        };
+        for relative in [
+            "nginx/sbin/nginx",
+            "apache/bin/apache2",
+            "composer/2/composer.phar",
+            "node/bin/node",
+            "node/npm/bin/npm-cli.js",
+            "mariadb/bin/mariadbd",
+            "mariadb/bin/mariadb-install-db",
+            "mariadb/bin/mariadb",
+            "mysql/bin/mysqld",
+            "mysql/bin/mysql",
+            "postgres/bin/postgres",
+            "postgres/bin/initdb",
+            "postgres/bin/psql",
+            "redis/bin/redis-server",
+            "redis/bin/redis-cli",
+            "mailpit/bin/mailpit",
+            "php/8.4/sbin/php-fpm",
+            "php/8.4/etc/php.ini",
+            "php/8.5/sbin/php-fpm",
+            "php/8.5/etc/php.ini",
+        ] {
+            touch(relative);
+        }
+        let script = |relative: &str, body: &str| {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        script("php/8.4/bin/php", "exit 0");
+        script(
+            "php/8.5/bin/php",
+            "printf '%s\\n' 'PHP Warning: PHP Startup: Unable to load dynamic library' >&2\nexit 0",
+        );
+        let target = match leamp_core::platform::TrustStore::detect().unwrap() {
+            leamp_core::platform::TrustStore::Ubuntu => "ubuntu-fixture-amd64",
+            leamp_core::platform::TrustStore::Arch => "arch-fixture-amd64",
+        };
+        let components: Vec<_> = ["php-8.5", "php-8.4"]
+            .into_iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name,
+                    "version": "fixture",
+                    "provider": "fixture",
+                    "source": "fixture",
+                    "sha256": "0".repeat(64),
+                })
+            })
+            .collect();
+        let manifest = serde_json::json!({
+            "schema_version": 1,
+            "target": target,
+            "built_at": "1970-01-01T00:00:00Z",
+            "components": components,
+        });
+        fs::write(root.join("runtime-manifest.json"), manifest.to_string()).unwrap();
+
+        let checks = runtime_diagnostics_for(&RuntimeLayout::from_root(root));
+        let names: Vec<_> = checks.iter().map(|check| check.check.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "runtime source",
+                "nginx",
+                "Apache",
+                "PHP 8.4 CLI/FPM",
+                "PHP 8.5 CLI/FPM",
+                "Composer 2",
+                "Node.js + npm",
+                "MariaDB",
+                "MySQL",
+                "PostgreSQL",
+                "Redis",
+                "Mailpit",
+            ]
+        );
+        let broken = checks
+            .iter()
+            .filter(|check| check.level == "ERROR")
+            .collect::<Vec<_>>();
+        assert_eq!(broken.len(), 1, "{checks:?}");
+        assert_eq!(broken[0].check, "PHP 8.5 CLI/FPM");
+        assert!(
+            broken[0]
+                .detail
+                .contains("PHP configuration failed to load"),
+            "{:?}",
+            broken[0]
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    #[test]
+    fn php_diagnostic_reports_a_missing_php_ini() {
+        let base = std::env::temp_dir().join(format!("leamp-php-ini-{}", uuid::Uuid::new_v4()));
+        let root = base.join("runtime");
+        for relative in ["php/8.4/bin/php", "php/8.4/sbin/php-fpm"] {
+            let path = root.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, b"").unwrap();
+        }
+        let diagnostic = php_diagnostic(&RuntimeLayout::from_root(root), "8.4");
+        assert_eq!(diagnostic.level, "ERROR");
+        assert_eq!(diagnostic.check, "PHP 8.4 CLI/FPM");
+        assert!(diagnostic.detail.contains("PHP configuration is missing"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn runtime_list_reports_bundled_components() {
         let checks = runtime_diagnostics();

@@ -4,7 +4,7 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.7] - 2026-12-20
 
 ### Changed
 
@@ -31,6 +31,16 @@ All notable changes to LEAMP are documented here. The format follows
 - Text no longer overflows the ledger, banner, form and dialog layouts at the
   minimum window size, including Greek, Albanian and other long translations.
 - Muted status text meets the contrast requirement on every surface.
+- PHP runtime packages no longer keep the pre-rename `/usr/lib/localweb`
+  `extension_dir` path, which prevented `redis`, `opcache` and PHP startup
+  from loading cleanly. Runtime verification rejects stale paths and startup
+  warnings before assembling a Debian package.
+- `leamp doctor` and `leamp runtime list` report every bundled PHP version
+  from the runtime manifest and flag missing `php.ini` files or extensions
+  that fail during PHP startup.
+- Project checks load the bundled `php.ini` before inspecting extensions and
+  report PHP startup warnings with the underlying loader error instead of a
+  misleading missing-extension message.
 
 ## [0.1.6] - 2026-11-18
 

@@ -49,6 +49,8 @@ for required in \
     }
 done
 
+python3 "$workspace/scripts/verify-runtime.py" "$runtime_root"
+
 cargo build --manifest-path "$workspace/Cargo.toml" --workspace --release --locked
 
 stage=$(mktemp -d /tmp/leamp-deb.XXXXXX)

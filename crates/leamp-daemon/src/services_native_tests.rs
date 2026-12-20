@@ -397,3 +397,181 @@ fn mariadb_rejects_passwordless_root_and_preserves_data_on_restart() {
 fn mysql_rejects_passwordless_root_and_preserves_data_on_restart() {
     check_database_administration(Database::Mysql);
 }
+
+fn free_loopback_port() -> u16 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    port
+}
+
+fn initialize_isolated_postgres(layout: &RuntimeLayout, paths: &Paths) -> ManagedChild {
+    let (server, initdb, client) = layout.postgres().unwrap();
+    let version = Command::new(&server)
+        .arg("--version")
+        .env("LD_LIBRARY_PATH", layout.library_path())
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    let version = String::from_utf8_lossy(&version.stdout).into_owned();
+    let major = version
+        .split_whitespace()
+        .find_map(|word| {
+            word.split('.')
+                .next()
+                .filter(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .unwrap();
+    let data = paths.data.join("databases/postgres").join(major);
+    fs::create_dir_all(&data).unwrap();
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = Command::new(&initdb)
+        .arg("-D")
+        .arg(&data)
+        .arg("-L")
+        .arg(layout.postgres_share())
+        .args([
+            "--username=leamp_admin",
+            "--encoding=UTF8",
+            "--locale=C",
+            "--auth-local=trust",
+            "--auth-host=scram-sha-256",
+        ])
+        .env("LD_LIBRARY_PATH", layout.library_path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let socket_dir = paths.runtime.join("services/postgres");
+    fs::create_dir_all(&socket_dir).unwrap();
+    fs::set_permissions(&socket_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let data_arg = data.display().to_string();
+    let socket_arg = format!("unix_socket_directories={}", socket_dir.display());
+    let library_arg = format!("dynamic_library_path={}", layout.postgres_lib().display());
+    let postgres = spawn(
+        &server,
+        &[
+            "-D",
+            &data_arg,
+            "-c",
+            "listen_addresses=127.0.0.1",
+            "-c",
+            "port=33073",
+            "-c",
+            &socket_arg,
+            "-c",
+            "unix_socket_permissions=0700",
+            "-c",
+            &library_arg,
+        ],
+    );
+    wait_for_tcp(POSTGRES_PORT, "test PostgreSQL").unwrap();
+    wait_for_postgres(&client, &socket_dir, &layout.library_path()).unwrap();
+    postgres
+}
+
+#[test]
+#[ignore = "requires the installed Linux PHP 8.4 and PostgreSQL runtime; creates isolated temporary services"]
+fn bundled_php84_postgres_fpm_serves_pdo() {
+    let base = std::env::temp_dir().join(format!(
+        "lw-native-pg84-{}",
+        &Uuid::new_v4().simple().to_string()[..8]
+    ));
+    let _directory = TestDirectory(base.clone());
+    let paths = Paths {
+        config: base.join("config"),
+        data: base.join("data"),
+        state: base.join("state"),
+        runtime: base.join("run"),
+    };
+    paths.create().unwrap();
+    let source = base.join("source");
+    fs::create_dir_all(&source).unwrap();
+    let web_port = free_loopback_port();
+    let database_port = free_loopback_port();
+    let input = serde_json::from_value(serde_json::json!({
+        "path": source, "name": "pg84", "hostname": "pg84.test",
+        "document_root": ".", "profile": "laravel", "web_server": "nginx",
+        "php": "8.4", "composer": "2", "node": "24", "database": "postgres",
+        "cache": "redis", "mail": false, "autostart": false,
+        "web_port": web_port, "database_port": database_port
+    }))
+    .unwrap();
+    let project = Project::from_new(input, &leamp_core::GlobalConfig::default()).unwrap();
+    let services = Services { paths: &paths };
+    let layout = RuntimeLayout::discover();
+    services.check_project(&project).unwrap();
+    let _postgres = initialize_isolated_postgres(&layout, &paths);
+    services.ensure_project_postgres_database(&project).unwrap();
+
+    let values = services.environment(&project).unwrap();
+    assert_eq!(
+        values.get("DB_CONNECTION").map(String::as_str),
+        Some("pgsql")
+    );
+    assert_eq!(values.get("DB_HOST").map(String::as_str), Some("127.0.0.1"));
+    let database_port_text = database_port.to_string();
+    assert_eq!(
+        values.get("DB_PORT").map(String::as_str),
+        Some(database_port_text.as_str())
+    );
+    let environment = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let proxy = environment
+        .block_on(crate::proxy::DbProxy::start(database_port, POSTGRES_PORT))
+        .unwrap();
+    let script = format!(
+        "<?php\n$pdo = new PDO('pgsql:host=127.0.0.1;port={port};dbname={database}', '{user}', '{password}', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);\n$pdo->exec('CREATE TABLE IF NOT EXISTS marker (id INTEGER PRIMARY KEY, value TEXT NOT NULL)');\n$pdo->exec('DELETE FROM marker WHERE id = 1');\n$pdo->exec(\"INSERT INTO marker (id, value) VALUES (1, 'php84-postgres')\");\necho PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' '.$pdo->query('SELECT value FROM marker WHERE id = 1')->fetchColumn().' redis='.(extension_loaded('redis') ? 'yes' : 'no');\n",
+        port = values["DB_PORT"],
+        database = values["DB_DATABASE"],
+        user = values["DB_USERNAME"],
+        password = values["DB_PASSWORD"],
+    );
+    fs::write(source.join("index.php"), script).unwrap();
+    let (_, fpm) = services.php_binaries("8.4").unwrap();
+    let fpm_config = services
+        .render_php("8.4", std::slice::from_ref(&project))
+        .unwrap();
+    let ini = services.php_ini("8.4").unwrap();
+    let _fpm = spawn(
+        &fpm,
+        &[
+            "-n",
+            "-c",
+            ini.to_str().unwrap(),
+            "-F",
+            "-y",
+            fpm_config.path.to_str().unwrap(),
+        ],
+    );
+    wait_for_file(&services.php_socket(&project), "test PHP 8.4 FPM").unwrap();
+    let nginx_config = services
+        .render_nginx(std::slice::from_ref(&project))
+        .unwrap();
+    let _nginx = spawn(
+        &layout.nginx().unwrap(),
+        &[
+            "-p",
+            layout.nginx_prefix().to_str().unwrap(),
+            "-c",
+            nginx_config.path.to_str().unwrap(),
+            "-g",
+            "daemon off;",
+        ],
+    );
+    wait_for_tcp(web_port, "test nginx").unwrap();
+    let response = get_with_host(web_port, "/index.php", "pg84.test");
+    assert!(
+        response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200"),
+        "{response}"
+    );
+    let (_, body) = response.split_once("\r\n\r\n").unwrap();
+    assert_eq!(body, "8.4 php84-postgres redis=yes");
+    environment.block_on(proxy.stop());
+    drop(environment);
+}
