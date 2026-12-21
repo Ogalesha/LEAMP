@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use leamp_core::{
-    Cache, Database, ExecutionSpec, NewProject, Paths, Profile, Project, Request, Response,
-    ShellIntegrationStatus, SupervisorConfig, WebServer,
+    Cache, DaemonPhase, Database, ExecutionSpec, NewProject, Paths, Profile, Project, Request,
+    Response, ShellIntegrationStatus, SupervisorConfig, WebServer,
     certificate::CaPaths,
     copy,
     database::{CompressionFormat, DatabaseOperationResult, DatabaseSnapshot, SnapshotSelector},
@@ -1043,6 +1043,8 @@ enum DaemonProbe {
     Ready,
     /// The daemon answered but is still restoring projects.
     Restoring,
+    /// The daemon answered that shutdown is in flight.
+    Stopping,
     /// No daemon answered the status probe.
     Unreachable,
     /// The endpoint accepted the request but no reply arrived in time.
@@ -1056,6 +1058,8 @@ enum StartAction {
     AlreadyRunning,
     /// Wait for the reachable daemon to finish restoring.
     WaitForReady,
+    /// Wait for the reachable daemon to exit, then start the service.
+    WaitForStopping,
     /// Ask the service manager to replace or start the daemon.
     StartService,
     /// The daemon is alive but not answering; restarting could interrupt it.
@@ -1067,14 +1071,22 @@ fn start_action(probe: DaemonProbe, restart: bool) -> StartAction {
         (true, _) | (false, DaemonProbe::Unreachable) => StartAction::StartService,
         (false, DaemonProbe::Ready) => StartAction::AlreadyRunning,
         (false, DaemonProbe::Restoring) => StartAction::WaitForReady,
+        (false, DaemonProbe::Stopping) => StartAction::WaitForStopping,
         (false, DaemonProbe::Unresponsive) => StartAction::Report,
+    }
+}
+
+fn classify_status(status: &leamp_core::Status) -> DaemonProbe {
+    match status.phase {
+        Some(DaemonPhase::Stopping | DaemonPhase::Stopped) => DaemonProbe::Stopping,
+        _ if status.ready => DaemonProbe::Ready,
+        _ => DaemonProbe::Restoring,
     }
 }
 
 async fn probe_daemon(paths: &Paths) -> DaemonProbe {
     match tokio::time::timeout(Duration::from_secs(2), send_request(paths, Request::Status)).await {
-        Ok(Ok(Response::Status(status))) if status.ready => DaemonProbe::Ready,
-        Ok(Ok(Response::Status(_))) => DaemonProbe::Restoring,
+        Ok(Ok(Response::Status(status))) => classify_status(&status),
         Ok(Err(_)) => DaemonProbe::Unreachable,
         // The connection was accepted but no status answer arrived (timeout or
         // a different response), which means the daemon is alive but busy.
@@ -1089,6 +1101,20 @@ async fn start_daemon(paths: &Paths, restart: bool) -> Result<()> {
             return Ok(());
         }
         StartAction::WaitForReady => wait_for_daemon(paths).await?,
+        StartAction::WaitForStopping => match wait_for_daemon_to_stop(paths).await? {
+            DaemonProbe::Ready => {
+                println!("{}", copy::LEAMP_ALREADY_RUNNING);
+                return Ok(());
+            }
+            DaemonProbe::Restoring => wait_for_daemon(paths).await?,
+            DaemonProbe::Unreachable => {
+                leamp_core::service::restart_daemon()?;
+                wait_for_daemon(paths).await?;
+            }
+            DaemonProbe::Stopping | DaemonProbe::Unresponsive => {
+                unreachable!("wait_for_daemon_to_stop only returns settled probes")
+            }
+        },
         StartAction::Report => {
             // The endpoint accepted the connection, so the daemon process is
             // alive but busy or stuck. Restarting it would interrupt a long
@@ -1106,6 +1132,23 @@ async fn start_daemon(paths: &Paths, restart: bool) -> Result<()> {
     }
     println!("{}", copy::LEAMP_STARTED);
     Ok(())
+}
+
+/// Waits until a stopping daemon exits or another daemon takes over.
+async fn wait_for_daemon_to_stop(paths: &Paths) -> Result<DaemonProbe> {
+    let deadline = tokio::time::Instant::now() + STARTUP_SILENCE_TIMEOUT;
+    loop {
+        match probe_daemon(paths).await {
+            probe @ (DaemonProbe::Ready | DaemonProbe::Restoring | DaemonProbe::Unreachable) => {
+                return Ok(probe);
+            }
+            DaemonProbe::Stopping | DaemonProbe::Unresponsive => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            bail!("LEAMP is still stopping; try again in a moment");
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// Extends the startup silence budget after the daemon answers a status probe.
@@ -2663,6 +2706,10 @@ mod tests {
             StartAction::WaitForReady
         );
         assert_eq!(
+            start_action(DaemonProbe::Stopping, false),
+            StartAction::WaitForStopping
+        );
+        assert_eq!(
             start_action(DaemonProbe::Unreachable, false),
             StartAction::StartService
         );
@@ -2684,6 +2731,31 @@ mod tests {
                 .command,
             CommandKind::Start { restart: true }
         ));
+    }
+
+    #[test]
+    fn status_phase_distinguishes_stopping_from_restoring() {
+        let mut status = leamp_core::Status {
+            daemon_running: true,
+            ready: false,
+            phase: Some(DaemonPhase::Stopping),
+            gateway_running: false,
+            gateway_bind_address: None,
+            gateway_https_port: None,
+            project_count: 0,
+            active_projects: 0,
+            projects_needing_recovery: Vec::new(),
+        };
+        assert_eq!(classify_status(&status), DaemonProbe::Stopping);
+        status.phase = Some(DaemonPhase::Stopped);
+        assert_eq!(classify_status(&status), DaemonProbe::Stopping);
+        status.phase = Some(DaemonPhase::Restoring);
+        assert_eq!(classify_status(&status), DaemonProbe::Restoring);
+        status.phase = None;
+        assert_eq!(classify_status(&status), DaemonProbe::Restoring);
+        status.phase = Some(DaemonPhase::Serving);
+        status.ready = true;
+        assert_eq!(classify_status(&status), DaemonProbe::Ready);
     }
 
     fn sample_project() -> (Project, PathBuf) {

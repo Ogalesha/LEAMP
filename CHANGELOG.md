@@ -4,6 +4,21 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.9] - 2026-12-21
+
+### Fixed
+
+- Database operations now enforce the four-hour engine child-process budget
+  while streaming dump/export output, feeding SQL through standard input, and
+  running version or verification commands. Output pipes are drained
+  concurrently, and a timed-out child is killed before returning the error.
+- The desktop app no longer stays in the Stopping state when a daemon shutdown
+  started outside the app finishes or a live daemon answers status again; an
+  explicit stop requested from the app still takes precedence over probes.
+- `leamp start` distinguishes a stopping daemon from project restoration, waits
+  for shutdown to finish, and then starts the service instead of reporting a
+  startup timeout.
+
 ## [0.1.8] - 2026-12-20
 
 ### Fixed

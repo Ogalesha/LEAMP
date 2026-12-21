@@ -739,7 +739,19 @@ impl LeampApp {
         let shutdown = matches!(&action, Action::Shutdown);
         match (action, response) {
             (Action::RefreshStatus, Response::Status(status)) => {
+                let stop_in_flight =
+                    self.daemon == DaemonState::Stopping && self.requests.foreground_pending() != 0;
                 self.daemon = match status.phase {
+                    Some(DaemonPhase::Serving)
+                        if self.daemon == DaemonState::Stopping && !stop_in_flight =>
+                    {
+                        DaemonState::Running
+                    }
+                    Some(DaemonPhase::Restoring)
+                        if self.daemon == DaemonState::Stopping && !stop_in_flight =>
+                    {
+                        DaemonState::Starting
+                    }
                     Some(phase) => self.daemon.after_phase(phase),
                     None if status.ready => self.daemon.after_status_ok(),
                     None => self.daemon.after_status_not_ready(),
@@ -892,7 +904,15 @@ impl LeampApp {
         }
         match action {
             Action::RefreshStatus if source == FailureSource::Transport => {
-                self.daemon = self.daemon.after_status_error();
+                // `Stopping` usually means our own shutdown request is in
+                // flight and only its reply may resolve the state. A stopping
+                // phase observed from a probe has no such reply, so when that
+                // daemon disappears it must not remain stuck in `Stopping`.
+                if self.daemon == DaemonState::Stopping && self.requests.foreground_pending() == 0 {
+                    self.daemon = DaemonState::Unavailable;
+                } else {
+                    self.daemon = self.daemon.after_status_error();
+                }
                 self.expire_startup();
             }
             Action::LoadProjects => {
@@ -5218,6 +5238,7 @@ mod tests {
             assert_eq!(app.daemon, expected, "phase {phase:?}");
         }
         // An explicit stop in flight outranks a serving probe.
+        let _shutdown = app.requests.begin(None);
         app.daemon = DaemonState::Stopping;
         let mut status = test_status(true);
         status.phase = Some(DaemonPhase::Serving);
@@ -5484,6 +5505,7 @@ mod tests {
     #[test]
     fn status_probe_does_not_cancel_a_shutdown_in_flight() {
         let mut app = LeampApp::state(None, Lang::English, None);
+        let _shutdown = app.requests.begin(None);
         app.daemon = DaemonState::Stopping;
         app.handle_response(
             Action::RefreshStatus,
@@ -5499,6 +5521,50 @@ mod tests {
                 projects_needing_recovery: Vec::new(),
             })),
         );
+        assert_eq!(app.daemon, DaemonState::Stopping);
+        assert!(app.daemon_online());
+    }
+
+    #[test]
+    fn externally_observed_stopping_recovers_when_the_daemon_exits() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Running;
+        let mut status = test_status(false);
+        status.phase = Some(DaemonPhase::Stopping);
+        app.handle_response(Action::RefreshStatus, Ok(Response::Status(status)));
+        assert_eq!(app.daemon, DaemonState::Stopping);
+        app.handle_response(Action::RefreshStatus, Err("connection refused".into()));
+        assert_eq!(app.daemon, DaemonState::Unavailable);
+        assert!(!app.daemon_online());
+    }
+
+    #[test]
+    fn externally_observed_stopping_yields_to_a_live_daemon() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Running;
+        let mut status = test_status(false);
+        status.phase = Some(DaemonPhase::Stopping);
+        app.handle_response(Action::RefreshStatus, Ok(Response::Status(status)));
+        assert_eq!(app.daemon, DaemonState::Stopping);
+        let mut status = test_status(true);
+        status.phase = Some(DaemonPhase::Serving);
+        app.handle_response(Action::RefreshStatus, Ok(Response::Status(status)));
+        assert_eq!(app.daemon, DaemonState::Running);
+        assert!(app.daemon_online());
+
+        app.daemon = DaemonState::Stopping;
+        let mut status = test_status(false);
+        status.phase = Some(DaemonPhase::Restoring);
+        app.handle_response(Action::RefreshStatus, Ok(Response::Status(status)));
+        assert_eq!(app.daemon, DaemonState::Starting);
+    }
+
+    #[test]
+    fn failed_status_probe_keeps_our_own_shutdown_in_flight() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Stopping;
+        let _shutdown = app.requests.begin(None);
+        app.handle_response(Action::RefreshStatus, Err("connection reset".into()));
         assert_eq!(app.daemon, DaemonState::Stopping);
         assert!(app.daemon_online());
     }

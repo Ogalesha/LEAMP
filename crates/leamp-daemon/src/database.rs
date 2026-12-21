@@ -29,7 +29,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio},
     sync::Arc,
     thread,
     time::{Duration, Instant},
@@ -1186,7 +1186,7 @@ fn mysql_version(paths: &Paths, engine: &EngineContext) -> Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     runtime_environment(&mut command);
-    let output = command.output()?;
+    let output = command_output(command, "MySQL version query")?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
@@ -1220,7 +1220,7 @@ fn postgres_version(paths: &Paths, engine: &EngineContext) -> Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     runtime_environment(&mut command);
-    let output = command.output()?;
+    let output = command_output(command, "PostgreSQL version query")?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     } else {
@@ -1330,11 +1330,22 @@ fn stream_sqlite_dump(
 }
 
 fn stream_child_stdout(
-    mut command: Command,
+    command: Command,
     file: File,
     compression: CompressionFormat,
     label: &str,
 ) -> Result<(u64, u64, String)> {
+    stream_child_stdout_with_timeout(command, file, compression, label, OPERATION_TIMEOUT)
+}
+
+fn stream_child_stdout_with_timeout(
+    mut command: Command,
+    file: File,
+    compression: CompressionFormat,
+    label: &str,
+    timeout: Duration,
+) -> Result<(u64, u64, String)> {
+    let mut writer = PayloadWriter::new(HashingWriter::new(file), compression)?;
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| {
         LeampError::RuntimeNotInstalled(format!("cannot start the {label}: {error}"))
@@ -1343,30 +1354,43 @@ fn stream_child_stdout(
         .stdout
         .take()
         .ok_or_else(|| LeampError::Service(format!("{label} stdout is unavailable")))?;
-    let stderr = child.stderr.take().map(|stderr| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let mut reader = stderr;
-            let _ = reader.read_to_end(&mut buffer);
-            buffer
-        })
+    let stderr = child
+        .stderr
+        .take()
+        .map(|stderr| thread::spawn(move || read_all(stderr)));
+    let reader = thread::spawn(move || {
+        let copied = io::copy(&mut BufReader::new(stdout), &mut writer);
+        (copied, writer)
     });
-    let mut writer = PayloadWriter::new(HashingWriter::new(file), compression)?;
-    let copied = match io::copy(&mut BufReader::new(stdout), &mut writer) {
+    let deadline = Instant::now() + timeout;
+    while !reader.is_finished() {
+        if Instant::now() >= deadline {
+            kill_and_wait(&mut child);
+            let _ = reader.join();
+            let _ = join_reader(stderr);
+            return Err(timeout_error(label, timeout));
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    let (copied, writer) = reader
+        .join()
+        .map_err(|_error| LeampError::Service(format!("{label} output task failed")))?;
+    let copied = match copied {
         Ok(copied) => copied,
         Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            if let Some(reader) = stderr {
-                let _ = reader.join();
-            }
+            kill_and_wait(&mut child);
+            let _ = join_reader(stderr);
             return Err(error.into());
         }
     };
-    let wait = wait_for_child(&mut child, label);
-    let errors = stderr
-        .and_then(|reader| reader.join().ok())
-        .unwrap_or_default();
+    let wait = wait_for_exit(&mut child, label, deadline, timeout).and_then(|status| {
+        if status.success() {
+            Ok(())
+        } else {
+            Err(LeampError::Service(format!("{label} exited with {status}")))
+        }
+    });
+    let errors = join_reader(stderr);
     wait?;
     if !errors.is_empty() {
         tracing::debug!(
@@ -1376,6 +1400,85 @@ fn stream_child_stdout(
         );
     }
     finish_payload(writer, copied)
+}
+
+fn read_all(mut reader: impl Read) -> Vec<u8> {
+    let mut buffer = Vec::new();
+    let _ = reader.read_to_end(&mut buffer);
+    buffer
+}
+
+fn join_reader(reader: Option<thread::JoinHandle<Vec<u8>>>) -> Vec<u8> {
+    reader
+        .and_then(|reader| reader.join().ok())
+        .unwrap_or_default()
+}
+
+fn command_output(command: Command, label: &str) -> Result<Output> {
+    command_output_with_timeout(command, label, OPERATION_TIMEOUT)
+}
+
+fn command_output_with_timeout(
+    mut command: Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| LeampError::Service(format!("{label} stdout is unavailable")))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| LeampError::Service(format!("{label} stderr is unavailable")))?;
+    let stdout = thread::spawn(move || read_all(stdout));
+    let stderr = thread::spawn(move || read_all(stderr));
+    let status = wait_for_exit(&mut child, label, Instant::now() + timeout, timeout);
+    let stdout = join_reader(Some(stdout));
+    let stderr = join_reader(Some(stderr));
+    let status = status?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn kill_and_wait(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn timeout_error(label: &str, timeout: Duration) -> LeampError {
+    let budget = if timeout.as_secs() == 0 {
+        format!("{} milliseconds", timeout.as_millis())
+    } else {
+        format!("{} seconds", timeout.as_secs())
+    };
+    LeampError::Service(format!("{label} timed out after {budget}"))
+}
+
+fn wait_for_exit(
+    child: &mut Child,
+    label: &str,
+    deadline: Instant,
+    timeout: Duration,
+) -> Result<ExitStatus> {
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            kill_and_wait(child);
+            return Err(timeout_error(label, timeout));
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
 }
 
 fn finish_payload<W: SyncWrite>(
@@ -1474,7 +1577,7 @@ fn drop_mysql_objects(paths: &Paths, project: &Project, engine: &EngineContext) 
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     runtime_environment(&mut command);
-    let output = command.output()?;
+    let output = command_output(command, "MySQL object listing")?;
     if !output.status.success() {
         return Err(LeampError::Service(format!(
             "cannot inspect MySQL objects: {}",
@@ -1541,37 +1644,11 @@ fn run_mysql_sql(
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     runtime_environment(&mut command);
-    let mut child = command.spawn()?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| LeampError::Service(format!("{label} stdin is unavailable")))?;
-    if let Err(error) = stdin.write_all(sql) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error.into());
-    }
-    drop(stdin);
-    let stderr = child.stderr.take().map(|stderr| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let mut reader = stderr;
-            let _ = reader.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    wait_for_child(&mut child, label)?;
-    if let Some(reader) = stderr
-        && let Ok(errors) = reader.join()
-        && !errors.is_empty()
-    {
-        tracing::debug!(
-            "{} wrote diagnostics: {}",
-            label,
-            String::from_utf8_lossy(&errors).trim()
-        );
-    }
-    Ok(())
+    let sql = sql.to_vec();
+    run_child_with_writer(command, label, move |mut stdin| {
+        stdin.write_all(&sql)?;
+        stdin.flush()
+    })
 }
 
 fn run_postgres_sql(
@@ -1602,67 +1679,60 @@ fn run_postgres_sql(
         .stderr(Stdio::piped());
     runtime_environment(&mut command);
     let _ = project;
-    let mut child = command.spawn()?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| LeampError::Service(format!("{label} stdin is unavailable")))?;
-    if let Err(error) = stdin.write_all(sql) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error.into());
-    }
-    drop(stdin);
-    let stderr = child.stderr.take().map(|stderr| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let mut reader = stderr;
-            let _ = reader.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    wait_for_child(&mut child, label)?;
-    if let Some(reader) = stderr
-        && let Ok(errors) = reader.join()
-        && !errors.is_empty()
-    {
-        tracing::debug!(
-            "{} wrote diagnostics: {}",
-            label,
-            String::from_utf8_lossy(&errors).trim()
-        );
-    }
-    Ok(())
+    let sql = sql.to_vec();
+    run_child_with_writer(command, label, move |mut stdin| {
+        stdin.write_all(&sql)?;
+        stdin.flush()
+    })
 }
 
-fn run_child_with_input(mut command: Command, source: &Path, label: &str) -> Result<()> {
+fn run_child_with_input(command: Command, source: &Path, label: &str) -> Result<()> {
+    let source = source.to_path_buf();
+    run_child_with_writer(command, label, move |mut stdin| {
+        let mut input = BufReader::new(File::open(&source)?);
+        io::copy(&mut input, &mut stdin)?;
+        stdin.flush()
+    })
+}
+
+fn run_child_with_writer<F>(command: Command, label: &str, write_stdin: F) -> Result<()>
+where
+    F: FnOnce(ChildStdin) -> io::Result<()> + Send + 'static,
+{
+    run_child_with_writer_with_timeout(command, label, OPERATION_TIMEOUT, write_stdin)
+}
+
+fn run_child_with_writer_with_timeout<F>(
+    mut command: Command,
+    label: &str,
+    timeout: Duration,
+    write_stdin: F,
+) -> Result<()>
+where
+    F: FnOnce(ChildStdin) -> io::Result<()> + Send + 'static,
+{
     let mut child = command.spawn()?;
-    let mut stdin = child
+    let stdin = child
         .stdin
         .take()
         .ok_or_else(|| LeampError::Service(format!("{label} stdin is unavailable")))?;
-    let source = source.to_path_buf();
-    let writer = thread::spawn(move || -> io::Result<()> {
-        let mut input = BufReader::new(File::open(&source)?);
-        io::copy(&mut input, &mut stdin)?;
-        stdin.flush()?;
-        Ok(())
-    });
-    let stderr = child.stderr.take().map(|stderr| {
-        thread::spawn(move || {
-            let mut buffer = Vec::new();
-            let mut reader = stderr;
-            let _ = reader.read_to_end(&mut buffer);
-            buffer
-        })
-    });
-    let wait = wait_for_child(&mut child, label);
+    let writer = thread::spawn(move || write_stdin(stdin));
+    let stderr = child
+        .stderr
+        .take()
+        .map(|stderr| thread::spawn(move || read_all(stderr)));
+    let wait =
+        wait_for_exit(&mut child, label, Instant::now() + timeout, timeout).and_then(|status| {
+            if status.success() {
+                Ok(())
+            } else {
+                Err(LeampError::Service(format!("{label} exited with {status}")))
+            }
+        });
     let write = writer
         .join()
         .map_err(|_error| LeampError::Service(format!("{label} input task failed")))?;
-    let errors = stderr
-        .and_then(|reader| reader.join().ok())
-        .unwrap_or_default();
+    let errors = join_reader(stderr);
     wait?;
     write?;
     if !errors.is_empty() {
@@ -1692,7 +1762,7 @@ fn verify_current_database(paths: &Paths, project: &Project, engine: &EngineCont
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped());
             runtime_environment(&mut command);
-            let output = command.output()?;
+            let output = command_output(command, "database verification")?;
             if output.status.success() {
                 Ok(())
             } else {
@@ -1719,7 +1789,7 @@ fn verify_current_database(paths: &Paths, project: &Project, engine: &EngineCont
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped());
             runtime_environment(&mut command);
-            let output = command.output()?;
+            let output = command_output(command, "PostgreSQL verification")?;
             if output.status.success() {
                 Ok(())
             } else {
@@ -1730,27 +1800,6 @@ fn verify_current_database(paths: &Paths, project: &Project, engine: &EngineCont
             }
         }
         Database::None => unreachable!("a project without a database was rejected"),
-    }
-}
-
-fn wait_for_child(child: &mut Child, label: &str) -> Result<()> {
-    let deadline = Instant::now() + OPERATION_TIMEOUT;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            if status.success() {
-                return Ok(());
-            }
-            return Err(LeampError::Service(format!("{label} exited with {status}")));
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(LeampError::Service(format!(
-                "{label} timed out after {} seconds",
-                OPERATION_TIMEOUT.as_secs()
-            )));
-        }
-        thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -3391,5 +3440,159 @@ mod tests {
         writer.finish().unwrap();
         assert!(output.starts_with(&[0x1f, 0x8b]));
         let _ = Cursor::new(output);
+    }
+
+    #[test]
+    fn child_process_fixture() {
+        let Some(mode) = std::env::var_os("LEAMP_TEST_DATABASE_CHILD") else {
+            return;
+        };
+        match mode.to_str() {
+            Some("hang") => thread::sleep(Duration::from_secs(30)),
+            Some("output") => {
+                use std::io::Write as _;
+                let _ = std::io::stdout().write_all(b"database-child-stdout");
+                let _ = std::io::stderr().write_all(b"database-child-stderr");
+            }
+            Some("input") => {
+                use std::io::Read as _;
+                let mut input = Vec::new();
+                std::io::stdin().read_to_end(&mut input).unwrap();
+                assert_eq!(input.len(), 200_000);
+            }
+            _ => {}
+        }
+    }
+
+    fn fixture_command(mode: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "database::tests::child_process_fixture",
+                "--nocapture",
+            ])
+            .env("LEAMP_TEST_DATABASE_CHILD", mode);
+        command
+    }
+
+    #[test]
+    fn child_output_is_drained_with_status() {
+        let output = command_output_with_timeout(
+            fixture_command("output"),
+            "test output",
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("database-child-stdout"),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("database-child-stderr"),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn stalled_output_child_is_killed_at_the_deadline() {
+        let started = Instant::now();
+        let error = command_output_with_timeout(
+            fixture_command("hang"),
+            "test query",
+            Duration::from_millis(250),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("timed out"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn streamed_dump_child_is_killed_when_stdout_stays_open() {
+        let base = std::env::temp_dir().join(format!("lw-child-timeout-{}", Uuid::new_v4()));
+        fs::create_dir_all(&base).unwrap();
+        let path = base.join("payload.sql");
+        let file = create_private(&path).unwrap();
+        let started = Instant::now();
+        let error = stream_child_stdout_with_timeout(
+            fixture_command("hang"),
+            file,
+            CompressionFormat::None,
+            "test dump",
+            Duration::from_millis(250),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("timed out"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn streamed_dump_child_output_matches_checksum() {
+        let base = std::env::temp_dir().join(format!("lw-child-stream-{}", Uuid::new_v4()));
+        fs::create_dir_all(&base).unwrap();
+        let path = base.join("payload.sql");
+        let file = create_private(&path).unwrap();
+        let (size, logical, checksum) = stream_child_stdout_with_timeout(
+            fixture_command("output"),
+            file,
+            CompressionFormat::None,
+            "test dump",
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(size, bytes.len() as u64);
+        assert_eq!(logical, size);
+        assert_eq!(checksum, sha256_file(&path).unwrap());
+        assert!(
+            String::from_utf8_lossy(&bytes).contains("database-child-stdout"),
+            "{}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn input_child_timeout_and_large_input_are_bounded() {
+        let started = Instant::now();
+        let mut stalled = fixture_command("hang");
+        stalled
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let input = vec![b'x'; 256 * 1024];
+        let error = run_child_with_writer_with_timeout(
+            stalled,
+            "test import",
+            Duration::from_millis(250),
+            move |mut stdin| {
+                stdin.write_all(&input)?;
+                stdin.flush()
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("timed out"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut reading = fixture_command("input");
+        reading
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        let input = vec![b'i'; 200_000];
+        run_child_with_writer_with_timeout(
+            reading,
+            "test import",
+            Duration::from_secs(10),
+            move |mut stdin| {
+                stdin.write_all(&input)?;
+                stdin.flush()
+            },
+        )
+        .unwrap();
     }
 }
