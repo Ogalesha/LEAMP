@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
@@ -42,6 +42,10 @@ const MARIADB_PORT: u16 = 33_071;
 const MYSQL_PORT: u16 = 33_072;
 /// Port for the shared PostgreSQL service on the loopback interface.
 const POSTGRES_PORT: u16 = 33_073;
+/// Maximum time a generated service gets to accept connections or create its socket.
+const SERVICE_READY_TIMEOUT: Duration = Duration::from_secs(30);
+/// Poll interval while waiting for a generated service to become ready.
+const SERVICE_READY_POLL: Duration = Duration::from_millis(100);
 
 /// Internal loopback port of a shared database engine.
 #[must_use]
@@ -1673,11 +1677,15 @@ fn database_initialization_marker(data: &Path) -> Result<PathBuf> {
 
 fn wait_for_tcp(port: u16, service: &str) -> Result<()> {
     let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-    for _ in 0..50 {
+    let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+    loop {
         if TcpStream::connect_timeout(&address.into(), Duration::from_millis(100)).is_ok() {
             return Ok(());
         }
-        thread::sleep(Duration::from_millis(100));
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(SERVICE_READY_POLL);
     }
     Err(LeampError::Service(format!(
         "{service} did not become ready on 127.0.0.1:{port}"
@@ -1686,11 +1694,15 @@ fn wait_for_tcp(port: u16, service: &str) -> Result<()> {
 
 #[cfg(unix)]
 fn wait_for_file(path: &Path, description: &str) -> Result<()> {
-    for _ in 0..50 {
+    let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+    loop {
         if path.exists() {
             return Ok(());
         }
-        thread::sleep(Duration::from_millis(100));
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(SERVICE_READY_POLL);
     }
     Err(LeampError::Service(format!(
         "{description} {} was not created",
@@ -1701,7 +1713,8 @@ fn wait_for_file(path: &Path, description: &str) -> Result<()> {
 fn wait_for_postgres(client: &Path, socket_dir: &Path, library_path: &str) -> Result<()> {
     #[cfg(windows)]
     let _ = socket_dir;
-    for _ in 0..100 {
+    let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+    loop {
         let mut command = Command::new(client);
         command.args([
             "--no-psqlrc",
@@ -1730,7 +1743,10 @@ fn wait_for_postgres(client: &Path, socket_dir: &Path, library_path: &str) -> Re
         if ready {
             return Ok(());
         }
-        thread::sleep(Duration::from_millis(100));
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(SERVICE_READY_POLL);
     }
     Err(LeampError::Service(
         "PostgreSQL did not become ready on its project socket".into(),
@@ -1764,6 +1780,25 @@ fn safe_config_path(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn service_readiness_wait_polls_tcp_listeners() {
+        assert!(SERVICE_READY_TIMEOUT >= Duration::from_secs(30));
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        wait_for_tcp(port, "test listener").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn service_readiness_wait_polls_socket_files() {
+        let root = std::env::temp_dir().join(format!("leamp-ready-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("ready.sock");
+        fs::write(&path, b"").unwrap();
+        wait_for_file(&path, "test socket").unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn interrupted_database_initialization_preserves_data_and_rejects_false_sentinels() {

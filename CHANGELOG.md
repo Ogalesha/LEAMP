@@ -4,6 +4,15 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-22
+
+### Fixed
+
+- Service readiness waits now allow up to 30 seconds for MariaDB, MySQL,
+  PostgreSQL, PHP-FPM, Redis and Mailpit to accept connections and create
+  their runtime sockets, preventing slow cold starts on loaded CI hosts from
+  failing project starts.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
