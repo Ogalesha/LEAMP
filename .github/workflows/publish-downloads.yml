@@ -6,6 +6,7 @@ on:
     paths:
       - README.md
       - scripts/publish-downloads.py
+      - scripts/sync-stable-release.py
       - scripts/test-publish-downloads.py
       - .github/workflows/publish-downloads.yml
   workflow_run:

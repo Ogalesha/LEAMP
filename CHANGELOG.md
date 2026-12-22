@@ -4,6 +4,16 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-22
+
+### Fixed
+
+- The rolling-download publish workflow no longer fails when the latest
+  successful main build belongs to an older release than the checked-out
+  workspace. Stable release synchronization detects the installer version
+  from the downloaded artifacts and leaves stable releases untouched while
+  the workspace version differs.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

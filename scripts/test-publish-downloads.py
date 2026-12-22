@@ -15,6 +15,9 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("publisher", Path(__file__).with_name("publish-downloads.py"))
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
+stable_spec = importlib.util.spec_from_file_location("stable_sync", Path(__file__).with_name("sync-stable-release.py"))
+stable = importlib.util.module_from_spec(stable_spec)
+stable_spec.loader.exec_module(stable)
 REPOSITORY = "example/LocalWEB"
 SHA = "a" * 40
 
@@ -159,9 +162,9 @@ class DownloadsTest(unittest.TestCase):
             publisher.wait_for_release_checks(REPOSITORY, SHA, 10)
         sleep.assert_not_called()
 
-    def make_installers(self, root):
-        names = ["leamp_0.1.3_amd64.deb", "leamp-0.1.3-1-x86_64.pkg.tar.zst",
-                 "leamp-0.1.3-macos-universal.pkg", "leamp-0.1.3-windows-x86_64.zip"]
+    def make_installers(self, root, version="0.1.3"):
+        names = [f"leamp_{version}_amd64.deb", f"leamp-{version}-1-x86_64.pkg.tar.zst",
+                 f"leamp-{version}-macos-universal.pkg", f"leamp-{version}-windows-x86_64.zip"]
         for index, name in enumerate(names):
             folder = root / str(index)
             folder.mkdir(parents=True)
@@ -180,6 +183,75 @@ class DownloadsTest(unittest.TestCase):
                 self.assertIn(f"/rolling/{name}", notes)
             self.assertIn(SHA, notes)
             self.assertIn("/actions/runs/123", notes)
+
+    def run_stable_main(self, *arguments, workspace):
+        calls = []
+        def fake_sync(*args, **kwargs):
+            calls.append((args, kwargs))
+            return False
+        with patch.object(stable, "sync", side_effect=fake_sync), \
+             patch.object(stable, "workspace_version", return_value=workspace), \
+             patch.dict(stable.os.environ, {"GITHUB_REPOSITORY": REPOSITORY}), \
+             patch("sys.argv", ["sync-stable-release.py", *arguments]), \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            stable.main()
+        return calls, output.getvalue()
+
+    def test_stable_sync_detects_installer_version_and_rejects_ambiguity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_installers(root / "input", "0.1.11")
+            self.assertEqual(stable.detect_version(root / "input"), "0.1.11")
+            self.assertEqual(len(stable.select_installers(root / "input", "0.1.11")), 4)
+            empty = root / "empty"
+            empty.mkdir()
+            with self.assertRaises(ValueError):
+                stable.detect_version(empty)
+            mixed = root / "mixed"
+            self.make_installers(mixed, "0.1.11")
+            (mixed / "0" / "leamp_0.1.12_amd64.deb").write_bytes(b"mixed")
+            with self.assertRaises(ValueError):
+                stable.detect_version(mixed)
+
+    def test_stable_sync_uses_artifact_version_when_workspace_matches(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_installers(root / "input", "0.1.11")
+            notes = root / "CHANGELOG.md"
+            notes.write_text("notes")
+            calls, _ = self.run_stable_main(
+                "--source", str(root / "input"), "--notes", str(notes), workspace="0.1.11")
+            self.assertEqual(len(calls), 1)
+            args, kwargs = calls[0]
+            self.assertEqual(args, (REPOSITORY, "v0.1.11", "0.1.11", root / "input", notes))
+            self.assertEqual(kwargs, {"create": False, "dry_run": False})
+
+    def test_stable_sync_skips_when_published_build_differs_from_workspace(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_installers(root / "input", "0.1.11")
+            notes = root / "CHANGELOG.md"
+            notes.write_text("notes")
+            calls, output = self.run_stable_main(
+                "--source", str(root / "input"), "--notes", str(notes), workspace="0.2.1")
+            self.assertEqual(calls, [])
+            self.assertIn("Stable release skipped", output)
+            self.assertIn("0.1.11", output)
+            self.assertIn("0.2.1", output)
+
+    def test_stable_sync_honours_explicit_version_and_tag(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_installers(root / "input", "0.1.11")
+            notes = root / "CHANGELOG.md"
+            notes.write_text("notes")
+            calls, _ = self.run_stable_main(
+                "--version", "0.1.11", "--tag", "v0.1.11",
+                "--source", str(root / "input"), "--notes", str(notes), workspace="0.2.1")
+            self.assertEqual(len(calls), 1)
+            args, kwargs = calls[0]
+            self.assertEqual(args[:3], (REPOSITORY, "v0.1.11", "0.1.11"))
+            self.assertEqual(kwargs, {"create": False, "dry_run": False})
 
     def test_incomplete_duplicate_empty_and_mixed_installers_are_rejected(self):
         for mode in ("missing", "duplicate", "empty", "mixed"):

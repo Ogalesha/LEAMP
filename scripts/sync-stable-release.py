@@ -11,6 +11,13 @@ import subprocess
 import tempfile
 
 EXPECTED_SUFFIX = "SHA256SUMS"
+VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?"
+INSTALLER_VERSION_PATTERNS = (
+    rf"leamp_({VERSION})_amd64\.deb",
+    rf"leamp-({VERSION})-\d+-x86_64\.pkg\.tar\.zst",
+    rf"leamp-({VERSION})-macos-universal\.pkg",
+    rf"leamp-({VERSION})-windows-x86_64\.zip",
+)
 
 
 def gh(*args):
@@ -26,6 +33,30 @@ def digest(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             result.update(chunk)
     return result.hexdigest()
+
+
+def detect_version(source):
+    versions = set()
+    for path in Path(source).rglob("*"):
+        if not path.is_file():
+            continue
+        for pattern in INSTALLER_VERSION_PATTERNS:
+            match = re.fullmatch(pattern, path.name)
+            if match:
+                versions.add(match.group(1))
+                break
+    if len(versions) != 1:
+        found = ", ".join(sorted(versions)) or "none"
+        raise ValueError(f"Expected one installer version in {source}, found {found}")
+    return versions.pop()
+
+
+def workspace_version():
+    cargo = Path("Cargo.toml")
+    if not cargo.is_file():
+        return None
+    match = re.search(r'^version = "([^"]+)"', cargo.read_text(), re.MULTILINE)
+    return match[1] if match else None
 
 
 def select_installers(source, version):
@@ -146,29 +177,33 @@ def sync(repository, tag, version, source, notes_path, create=False, dry_run=Fal
 
 
 def main():
-    default_version = None
-    cargo = Path("Cargo.toml")
-    if cargo.is_file():
-        match = re.search(r'^version = "([^"]+)"', cargo.read_text(), re.MULTILINE)
-        default_version = match[1] if match else None
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
-    parser.add_argument("--version", default=default_version)
+    parser.add_argument("--version")
     parser.add_argument("--source", type=Path, default=Path("release-files"))
     parser.add_argument("--notes", type=Path, default=Path("CHANGELOG.md"))
     parser.add_argument("--create", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if not args.version:
-        raise ValueError("Could not determine the stable version")
-    tag = args.tag or f"v{args.version}"
+    version = args.version
+    if version is None:
+        version = detect_version(args.source)
+        workspace = workspace_version()
+        if workspace is not None and workspace != version:
+            print(
+                f"::notice title=Stable release skipped::Published build is {version}, "
+                f"workspace is {workspace}; keeping stable releases unchanged",
+                flush=True,
+            )
+            return
+    tag = args.tag or f"v{version}"
     repository = os.environ.get("GITHUB_REPOSITORY")
     if not repository:
         raise ValueError("GITHUB_REPOSITORY is required")
     sync(
         repository,
         tag,
-        args.version,
+        version,
         args.source,
         args.notes,
         create=args.create,
