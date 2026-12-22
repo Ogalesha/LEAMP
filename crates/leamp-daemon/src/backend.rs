@@ -3,6 +3,10 @@
 //! Linux uses transient systemd user units; macOS uses launchd for the HTTPS
 //! gateway (so it can own port 443) and daemon-owned child processes for the
 //! remaining services.
+//!
+//! Unit tests use an inert backend so they never stop or inspect the developer's
+//! live services. Native lifecycle tests call the platform modules directly;
+//! full service integration is exercised by the acceptance suite.
 
 use leamp_core::{LeampError, Result, runtime::RuntimeLayout};
 use std::{collections::BTreeMap, path::Path};
@@ -22,17 +26,25 @@ pub fn start_or_restart(unit: &str, executable: &Path, args: &[&str]) -> Result<
             executable.display().to_string(),
         ));
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(test)]
     {
-        macos::start_or_restart(unit, executable, args)
+        let _ = (unit, args);
+        Ok(())
     }
-    #[cfg(windows)]
+    #[cfg(not(test))]
     {
-        windows::start_or_restart(unit, executable, args)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        linux::start_or_restart(unit, executable, args)
+        #[cfg(target_os = "macos")]
+        {
+            macos::start_or_restart(unit, executable, args)
+        }
+        #[cfg(windows)]
+        {
+            windows::start_or_restart(unit, executable, args)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::start_or_restart(unit, executable, args)
+        }
     }
 }
 
@@ -55,40 +67,55 @@ pub fn start_supervised(
             executable.display().to_string(),
         ));
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(test)]
     {
-        let _ = (description, library_path);
-        macos::start_supervised(
-            unit,
-            working_directory,
-            executable,
-            worker_args,
-            environment,
-        )
-    }
-    #[cfg(windows)]
-    {
-        let _ = description;
-        windows::start_supervised(
-            unit,
-            working_directory,
-            executable,
-            worker_args,
-            library_path,
-            environment,
-        )
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        linux::start_supervised(
+        let _ = (
             unit,
             description,
             working_directory,
-            executable,
             worker_args,
             library_path,
             environment,
-        )
+        );
+        Ok(())
+    }
+    #[cfg(not(test))]
+    {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = (description, library_path);
+            macos::start_supervised(
+                unit,
+                working_directory,
+                executable,
+                worker_args,
+                environment,
+            )
+        }
+        #[cfg(windows)]
+        {
+            let _ = description;
+            windows::start_supervised(
+                unit,
+                working_directory,
+                executable,
+                worker_args,
+                library_path,
+                environment,
+            )
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::start_supervised(
+                unit,
+                description,
+                working_directory,
+                executable,
+                worker_args,
+                library_path,
+                environment,
+            )
+        }
     }
 }
 
@@ -97,18 +124,33 @@ pub fn start_supervised(
 /// # Errors
 ///
 /// Returns an error when the service manager fails.
+#[cfg_attr(
+    test,
+    allow(
+        clippy::unnecessary_wraps,
+        reason = "the inert unit-test backend always succeeds while the production backend can fail"
+    )
+)]
 pub fn stop(unit: &str) -> Result<()> {
-    #[cfg(target_os = "macos")]
+    #[cfg(test)]
     {
-        macos::stop(unit)
+        let _ = unit;
+        Ok(())
     }
-    #[cfg(windows)]
+    #[cfg(not(test))]
     {
-        windows::stop(unit)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        linux::stop(unit)
+        #[cfg(target_os = "macos")]
+        {
+            macos::stop(unit)
+        }
+        #[cfg(windows)]
+        {
+            windows::stop(unit)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::stop(unit)
+        }
     }
 }
 
@@ -116,53 +158,68 @@ pub fn stop(unit: &str) -> Result<()> {
 ///
 /// # Errors
 /// Returns an error if the native service inventory cannot be read.
+#[cfg_attr(
+    test,
+    allow(
+        clippy::unnecessary_wraps,
+        reason = "the inert unit-test backend always succeeds while the production backend can fail"
+    )
+)]
 pub fn project_units(paths: &leamp_core::Paths) -> Result<std::collections::BTreeSet<String>> {
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(test)]
     {
         let _ = paths;
-        let output = std::process::Command::new("systemctl")
-            .args([
-                "--user",
-                "list-units",
-                "--all",
-                "--type=service",
-                "--plain",
-                "--no-legend",
-                "leamp-project-*",
-                "localweb-project-*",
-            ])
-            .output()?;
-        if !output.status.success() {
-            return Err(LeampError::Service(format!(
-                "cannot inventory project services: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(|line| line.split_whitespace().next())
-            .filter_map(project_unit_name)
-            .map(str::to_owned)
-            .collect())
+        Ok(std::collections::BTreeSet::new())
     }
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(not(test))]
     {
-        let directory = paths.runtime.join("services");
-        if !directory.exists() {
-            return Ok(std::collections::BTreeSet::new());
-        }
-        let mut units = std::collections::BTreeSet::new();
-        for entry in std::fs::read_dir(directory)? {
-            let name = entry?.file_name();
-            if let Some(unit) = name
-                .to_str()
-                .and_then(|name| name.strip_suffix(".pid"))
-                .and_then(project_unit_name)
-            {
-                units.insert(unit.to_owned());
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = paths;
+            let output = std::process::Command::new("systemctl")
+                .args([
+                    "--user",
+                    "list-units",
+                    "--all",
+                    "--type=service",
+                    "--plain",
+                    "--no-legend",
+                    "leamp-project-*",
+                    "localweb-project-*",
+                ])
+                .output()?;
+            if !output.status.success() {
+                return Err(LeampError::Service(format!(
+                    "cannot inventory project services: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                )));
             }
+            Ok(String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| line.split_whitespace().next())
+                .filter_map(project_unit_name)
+                .map(str::to_owned)
+                .collect())
         }
-        Ok(units)
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            let directory = paths.runtime.join("services");
+            if !directory.exists() {
+                return Ok(std::collections::BTreeSet::new());
+            }
+            let mut units = std::collections::BTreeSet::new();
+            for entry in std::fs::read_dir(directory)? {
+                let name = entry?.file_name();
+                if let Some(unit) = name
+                    .to_str()
+                    .and_then(|name| name.strip_suffix(".pid"))
+                    .and_then(project_unit_name)
+                {
+                    units.insert(unit.to_owned());
+                }
+            }
+            Ok(units)
+        }
     }
 }
 
@@ -181,17 +238,25 @@ fn project_unit_name(name: &str) -> Option<&str> {
 /// Reports whether a managed service is currently running.
 #[must_use]
 pub fn is_active(unit: &str) -> bool {
-    #[cfg(target_os = "macos")]
+    #[cfg(test)]
     {
-        macos::is_active(unit)
+        let _ = unit;
+        false
     }
-    #[cfg(windows)]
+    #[cfg(not(test))]
     {
-        windows::is_active(unit)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        linux::is_active(unit)
+        #[cfg(target_os = "macos")]
+        {
+            macos::is_active(unit)
+        }
+        #[cfg(windows)]
+        {
+            windows::is_active(unit)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::is_active(unit)
+        }
     }
 }
 
@@ -200,18 +265,33 @@ pub fn is_active(unit: &str) -> bool {
 /// # Errors
 ///
 /// Returns an error when the service exits during the settling window.
+#[cfg_attr(
+    test,
+    allow(
+        clippy::unnecessary_wraps,
+        reason = "the inert unit-test backend always succeeds while the production backend can fail"
+    )
+)]
 pub fn wait_active(unit: &str, service: &str) -> Result<()> {
-    #[cfg(target_os = "macos")]
+    #[cfg(test)]
     {
-        macos::wait_active(unit, service)
+        let _ = (unit, service);
+        Ok(())
     }
-    #[cfg(windows)]
+    #[cfg(not(test))]
     {
-        windows::wait_active(unit, service)
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        linux::wait_active(unit, service)
+        #[cfg(target_os = "macos")]
+        {
+            macos::wait_active(unit, service)
+        }
+        #[cfg(windows)]
+        {
+            windows::wait_active(unit, service)
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::wait_active(unit, service)
+        }
     }
 }
 
@@ -1241,5 +1321,55 @@ mod ownership_tests {
         ] {
             assert_eq!(project_unit_name(unit), None, "{unit}");
         }
+    }
+}
+
+#[cfg(test)]
+mod test_backend_tests {
+    use super::{is_active, project_units, start_or_restart, start_supervised, stop, wait_active};
+    use leamp_core::{LeampError, Paths};
+    use std::{collections::BTreeMap, path::Path};
+
+    #[test]
+    fn unit_tests_use_an_inert_service_backend() {
+        let paths = Paths {
+            config: "config".into(),
+            data: "data".into(),
+            state: "state".into(),
+            runtime: "runtime".into(),
+        };
+        assert!(!is_active("leamp-gateway"));
+        assert!(project_units(&paths).unwrap().is_empty());
+        stop("leamp-gateway").unwrap();
+        wait_active("leamp-gateway", "HTTPS gateway").unwrap();
+
+        let missing = std::env::temp_dir().join("leamp-missing-runtime");
+        let error = start_or_restart("leamp-gateway", &missing, &[]).unwrap_err();
+        assert!(matches!(error, LeampError::RuntimeNotInstalled(_)));
+        let error = start_supervised(
+            "leamp-project-demo-supervisor",
+            "demo",
+            Path::new("."),
+            &missing,
+            &[],
+            "",
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(error, LeampError::RuntimeNotInstalled(_)));
+
+        let executable = std::env::current_exe().unwrap();
+        start_or_restart("leamp-gateway", &executable, &[]).unwrap();
+        start_supervised(
+            "leamp-project-demo-supervisor",
+            "demo",
+            Path::new("."),
+            &executable,
+            &[],
+            "",
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(!is_active("leamp-gateway"));
     }
 }

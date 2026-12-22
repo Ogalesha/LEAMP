@@ -4,6 +4,14 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.10] - 2026-12-22
+
+### Fixed
+
+- Daemon unit tests now use an inert service backend, so route-sync and
+  lifecycle tests no longer inspect or stop live services and remain
+  deterministic when LEAMP is already running on the host.
+
 ## [0.1.9] - 2026-12-21
 
 ### Fixed
