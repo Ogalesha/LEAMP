@@ -4,6 +4,15 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.11] - 2026-12-22
+
+### Fixed
+
+- Windows and macOS test builds accept the inert daemon service backend without
+  dead-code warnings, restoring native quality checks.
+- Database proxy unit tests retry ephemeral loopback port allocation when a
+  parallel test claims the just-released port, removing an intermittent failure.
+
 ## [0.1.10] - 2026-12-22
 
 ### Fixed

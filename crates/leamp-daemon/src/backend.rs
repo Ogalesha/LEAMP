@@ -666,6 +666,13 @@ mod linux {
 }
 
 #[cfg(windows)]
+#[cfg_attr(
+    test,
+    allow(
+        dead_code,
+        reason = "platform implementations are bypassed by the inert unit-test backend"
+    )
+)]
 mod windows {
     use super::{BTreeMap, LeampError, Path, Result, RuntimeLayout, identity::ProcessIdentity};
     use leamp_core::Paths;
@@ -918,6 +925,13 @@ mod windows {
 }
 
 #[cfg(target_os = "macos")]
+#[cfg_attr(
+    test,
+    allow(
+        dead_code,
+        reason = "platform implementations are bypassed by the inert unit-test backend"
+    )
+)]
 mod macos {
     use super::{BTreeMap, LeampError, Path, Result, RuntimeLayout, identity::ProcessIdentity};
     use leamp_core::{

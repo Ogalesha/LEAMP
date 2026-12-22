@@ -87,12 +87,23 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+    async fn start_proxy_on_free_port(target_port: u16) -> (DbProxy, u16) {
+        for _ in 0..100 {
+            let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let port = reserved.local_addr().unwrap().port();
+            drop(reserved);
+            match DbProxy::start(port, target_port).await {
+                Ok(proxy) => return (proxy, port),
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {}
+                Err(error) => panic!("database proxy did not start: {error}"),
+            }
+        }
+        panic!("could not bind an ephemeral loopback port for the database proxy");
+    }
+
     #[tokio::test]
     async fn listener_exit_invalidates_the_running_proxy() {
-        let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let port = reserved.local_addr().unwrap().port();
-        drop(reserved);
-        let mut proxy = DbProxy::start(port, 9).await.unwrap();
+        let (mut proxy, port) = start_proxy_on_free_port(9).await;
         assert!(proxy.is_running());
         proxy.task.abort();
         (&mut proxy.task).await.unwrap_err();
@@ -114,10 +125,7 @@ mod tests {
     async fn forwards_bytes_between_client_and_upstream() {
         let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let target_port = upstream.local_addr().unwrap().port();
-        let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let listen_port = reserved.local_addr().unwrap().port();
-        drop(reserved);
-        let proxy = DbProxy::start(listen_port, target_port).await.unwrap();
+        let (proxy, listen_port) = start_proxy_on_free_port(target_port).await;
         let echo = tokio::spawn(async move {
             let (mut socket, _) = upstream.accept().await.unwrap();
             let mut buffer = [0u8; 4];
@@ -138,12 +146,8 @@ mod tests {
     #[tokio::test]
     async fn stop_closes_established_connections_and_releases_the_port() {
         let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let port = reserved.local_addr().unwrap().port();
-        drop(reserved);
-        let proxy = DbProxy::start(port, upstream.local_addr().unwrap().port())
-            .await
-            .unwrap();
+        let target_port = upstream.local_addr().unwrap().port();
+        let (proxy, port) = start_proxy_on_free_port(target_port).await;
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
             .unwrap();

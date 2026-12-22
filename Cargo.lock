@@ -2177,7 +2177,7 @@ checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
 
 [[package]]
 name = "leamp-cli"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -2190,7 +2190,7 @@ dependencies = [
 
 [[package]]
 name = "leamp-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "chrono",
  "libc",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "leamp-daemon"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2231,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "leamp-gateway"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "leamp-gui"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "eframe",
  "image",
@@ -2266,7 +2266,7 @@ dependencies = [
 
 [[package]]
 name = "leamp-helper"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "leamp-core",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "leamp-mcp"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "anyhow",
  "leamp-core",
