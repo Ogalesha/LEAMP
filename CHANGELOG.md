@@ -4,6 +4,14 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5] - 2026-12-22
+
+### Fixed
+
+- Legacy CA migration now serializes split and interrupted rename states
+  under the migration lock, preventing transient incomplete-CA failures when
+  multiple processes or threads start during an upgrade.
+
 ## [0.2.4] - 2026-12-22
 
 ### Fixed

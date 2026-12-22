@@ -68,39 +68,70 @@ impl CaPaths {
     pub fn new(paths: &Paths) -> Self {
         let base = paths.data.join("certs");
         let leaves = base.join("sites");
-        let cert = base.join("leamp-ca.crt");
-        let key = base.join("leamp-ca.key");
-        let legacy_cert = base.join("localweb-ca.crt");
-        let legacy_key = base.join("localweb-ca.key");
-        let current_exists = cert.exists() || key.exists();
-        let legacy_exists = legacy_cert.exists() || legacy_key.exists();
-        if !current_exists && legacy_exists {
-            let lock = migration_lock(&base);
-            let current_now = cert.exists() || key.exists();
-            let legacy_now = legacy_cert.exists() || legacy_key.exists();
-            if !current_now && legacy_now {
-                if legacy_cert.is_file()
-                    && legacy_key.is_file()
-                    && fs::rename(&legacy_cert, &cert).is_ok()
-                {
-                    if fs::rename(&legacy_key, &key).is_ok() {
-                        return Self { cert, key, leaves };
-                    }
-                    let _ = fs::rename(&cert, &legacy_cert);
+        let current = Self {
+            cert: base.join("leamp-ca.crt"),
+            key: base.join("leamp-ca.key"),
+            leaves: leaves.clone(),
+        };
+        let legacy = Self {
+            cert: base.join("localweb-ca.crt"),
+            key: base.join("localweb-ca.key"),
+            leaves,
+        };
+        let legacy_present = legacy.cert.exists() || legacy.key.exists();
+        if !legacy_present && current.cert.is_file() && current.key.is_file() {
+            return current;
+        }
+        let lock = migration_lock(&base);
+        let current_exists = current.cert.exists() || current.key.exists();
+        let legacy_exists = legacy.cert.exists() || legacy.key.exists();
+        if current.cert.is_file() && current.key.is_file() {
+            drop(lock);
+            return current;
+        }
+        let current_cert = current.cert.is_file();
+        let current_key = current.key.is_file();
+        if legacy.cert.is_file() && legacy.key.is_file() {
+            let mut moved_cert = false;
+            if !current_cert {
+                if fs::rename(&legacy.cert, &current.cert).is_err() {
+                    drop(lock);
+                    return legacy;
                 }
-                return Self {
-                    cert: legacy_cert,
-                    key: legacy_key,
-                    leaves,
-                };
+                moved_cert = true;
             }
-            if current_now {
+            if !current_key && fs::rename(&legacy.key, &current.key).is_err() {
+                if moved_cert {
+                    let _ = fs::rename(&current.cert, &legacy.cert);
+                }
                 drop(lock);
-                return Self { cert, key, leaves };
+                return legacy;
             }
             drop(lock);
+            return current;
         }
-        Self { cert, key, leaves }
+        if !current_cert
+            && current_key
+            && legacy.cert.is_file()
+            && fs::rename(&legacy.cert, &current.cert).is_ok()
+        {
+            drop(lock);
+            return current;
+        }
+        if current_cert
+            && !current_key
+            && legacy.key.is_file()
+            && fs::rename(&legacy.key, &current.key).is_ok()
+        {
+            drop(lock);
+            return current;
+        }
+        drop(lock);
+        if legacy_exists && !current_exists {
+            legacy
+        } else {
+            current
+        }
     }
 
     /// Serializes access to the CA identity across processes.
