@@ -768,7 +768,14 @@ try:
         assert "clear_cron" in error, error
         error = client.error("leamp_project_update", {
             "name": "mcp-update",
+            "php": "8.4",
             "mail": "no",
+        })
+        assert "boolean" in error, error
+        error = client.error("leamp_project_update", {
+            "name": "mcp-update",
+            "php": "8.4",
+            "sync_hosts": "no",
         })
         assert "boolean" in error, error
         info = client.ok_json("leamp_project_info", {"name": "mcp-update"})
@@ -784,6 +791,7 @@ try:
 
         setup = client.ok_json("leamp_setup", {"shell_integration": False})
         assert setup["setup_complete"] is True and setup["shell_integration_requested"] is False, setup
+        assert (base / "state/leamp/setup-state").is_file()
         assert "Setup complete" in setup["stdout"], setup
         assert "Shell integration was skipped" in setup["stdout"], setup
     print("PASS MCP setup, settings, project update and confirmation guards", flush=True)
@@ -820,8 +828,8 @@ try:
         error = fresh.error("leamp_settings", {})
         assert "cannot read LEAMP settings" in error, error
         offline = fresh.ok_json("leamp_status")
-        assert offline["setup_complete"] is True, offline
-        assert "leamp_daemon_start" in offline["hint"], offline
+        assert offline["setup_complete"] is False, offline
+        assert "leamp_setup" in offline["hint"], offline
     print("PASS MCP offline status and settings", flush=True)
 
     shell_root = base / "mcp-shell"

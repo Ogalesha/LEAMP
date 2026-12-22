@@ -7,6 +7,20 @@ use rcgen::{
 };
 use std::{fs, path::PathBuf};
 
+fn migration_lock(base: &std::path::Path) -> Option<std::fs::File> {
+    let path = base.join(".ca-migration.lock");
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    };
+    let file = options.open(path).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MaterialState {
     Missing,
@@ -61,20 +75,30 @@ impl CaPaths {
         let current_exists = cert.exists() || key.exists();
         let legacy_exists = legacy_cert.exists() || legacy_key.exists();
         if !current_exists && legacy_exists {
-            if legacy_cert.is_file()
-                && legacy_key.is_file()
-                && fs::rename(&legacy_cert, &cert).is_ok()
-            {
-                if fs::rename(&legacy_key, &key).is_ok() {
-                    return Self { cert, key, leaves };
+            let lock = migration_lock(&base);
+            let current_now = cert.exists() || key.exists();
+            let legacy_now = legacy_cert.exists() || legacy_key.exists();
+            if !current_now && legacy_now {
+                if legacy_cert.is_file()
+                    && legacy_key.is_file()
+                    && fs::rename(&legacy_cert, &cert).is_ok()
+                {
+                    if fs::rename(&legacy_key, &key).is_ok() {
+                        return Self { cert, key, leaves };
+                    }
+                    let _ = fs::rename(&cert, &legacy_cert);
                 }
-                let _ = fs::rename(&cert, &legacy_cert);
+                return Self {
+                    cert: legacy_cert,
+                    key: legacy_key,
+                    leaves,
+                };
             }
-            return Self {
-                cert: legacy_cert,
-                key: legacy_key,
-                leaves,
-            };
+            if current_now {
+                drop(lock);
+                return Self { cert, key, leaves };
+            }
+            drop(lock);
         }
         Self { cert, key, leaves }
     }
@@ -135,20 +159,34 @@ impl CaPaths {
         Ok(())
     }
 
+    /// Reports whether the CA pair is absent, usable, or incomplete/invalid.
+    ///
+    /// Returns `None` only when neither file exists. A partial pair, a
+    /// non-regular path, or a certificate/key mismatch reports `Some(false)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for filesystem read failures while both files exist.
+    pub fn ca_pair_state(&self) -> Result<Option<bool>> {
+        match material_state(&self.cert, &self.key) {
+            Ok(MaterialState::Missing) => Ok(None),
+            Ok(MaterialState::Incomplete) | Err(_) => Ok(Some(false)),
+            Ok(MaterialState::Complete) => {
+                match (fs::read(&self.cert), fs::read_to_string(&self.key)) {
+                    (Ok(cert), Ok(key)) => Ok(Some(validate_ca(&cert, &key).is_ok())),
+                    (Err(error), _) | (_, Err(error)) => Err(error.into()),
+                }
+            }
+        }
+    }
+
     /// Whether the CA certificate and private key are present and match.
     ///
     /// Unlike [`Self::ensure_ca`], this never creates, repairs or replaces
     /// material; it only reports whether the current pair is usable.
     #[must_use]
     pub fn ca_pair_is_valid(&self) -> bool {
-        match material_state(&self.cert, &self.key) {
-            Ok(MaterialState::Complete) => {}
-            _ => return false,
-        }
-        match (fs::read(&self.cert), fs::read_to_string(&self.key)) {
-            (Ok(cert), Ok(key)) => validate_ca(&cert, &key).is_ok(),
-            _ => false,
-        }
+        matches!(self.ca_pair_state(), Ok(Some(true)))
     }
 
     /// Creates a CA-signed certificate for one validated DNS name.
@@ -348,6 +386,62 @@ mod tests {
         assert!(ca.ensure_ca().is_err());
         assert!(!ca.key.exists());
         assert_eq!(fs::read(&ca.cert).unwrap(), certificate);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn concurrent_legacy_migration_publishes_one_pair() {
+        use std::sync::{Arc, Barrier};
+        let (base, ca) = fixture();
+        ca.ensure_ca().unwrap();
+        let legacy_cert = base.join("d/certs/localweb-ca.crt");
+        let legacy_key = base.join("d/certs/localweb-ca.key");
+        fs::rename(&ca.cert, &legacy_cert).unwrap();
+        fs::rename(&ca.key, &legacy_key).unwrap();
+        let paths = Arc::new(Paths {
+            config: base.join("c"),
+            data: base.join("d"),
+            state: base.join("s"),
+            runtime: base.join("r"),
+        });
+        let barrier = Arc::new(Barrier::new(8));
+        let workers = (0..8)
+            .map(|_| {
+                let paths = Arc::clone(&paths);
+                let barrier = Arc::clone(&barrier);
+                let expected = base.join("d/certs/leamp-ca.crt");
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let ca = CaPaths::new(&paths);
+                    ca.ensure_ca().unwrap();
+                    assert_eq!(ca.cert, expected);
+                    assert!(ca.ca_pair_is_valid());
+                })
+            })
+            .collect::<Vec<_>>();
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        assert!(!legacy_cert.exists());
+        assert!(!legacy_key.exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn ca_pair_state_distinguishes_absent_partial_and_invalid() {
+        let (base, ca) = fixture();
+        assert_eq!(ca.ca_pair_state().unwrap(), None);
+        let cert = ca.cert.clone();
+        fs::write(&cert, b"partial").unwrap();
+        assert_eq!(ca.ca_pair_state().unwrap(), Some(false));
+        fs::remove_file(&cert).unwrap();
+        fs::write(&ca.key, KeyPair::generate().unwrap().serialize_pem()).unwrap();
+        assert_eq!(ca.ca_pair_state().unwrap(), Some(false));
+        fs::remove_file(&ca.key).unwrap();
+        ca.ensure_ca().unwrap();
+        assert_eq!(ca.ca_pair_state().unwrap(), Some(true));
+        fs::write(&ca.key, KeyPair::generate().unwrap().serialize_pem()).unwrap();
+        assert_eq!(ca.ca_pair_state().unwrap(), Some(false));
         fs::remove_dir_all(base).unwrap();
     }
 

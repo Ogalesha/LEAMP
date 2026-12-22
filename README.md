@@ -515,6 +515,7 @@ leamp shell my-project
 leamp db snapshot create my-project --name before-migration
 leamp db export my-project ~/Backups/my-project.sql.zst
 leamp autostart enable
+leamp ca repair
 leamp integration status
 leamp integration install
 leamp integration remove
@@ -602,7 +603,9 @@ domain and project-file problems. Common checks:
   `leamp start`. Outside projects, the shims fall back to system tools
   while it is stopped.
 - **HTTPS is not trusted.** Run **Trust certificate** in the desktop app or
-  `leamp ca install`, then restart the browser.
+  `leamp ca install`, then restart the browser. If the app reports invalid or
+  incomplete certificate files, stop LEAMP and run `leamp ca repair` before
+  starting it again.
 - **A project start reports HTTP 500.** The web server is reachable but the
   application failed. Check its logs and the values copied from **Details →
   Show connection settings**.

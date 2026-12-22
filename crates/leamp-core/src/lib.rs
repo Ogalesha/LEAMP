@@ -382,6 +382,64 @@ impl GlobalConfig {
     }
 }
 
+/// Marker recording whether the mandatory setup steps completed.
+const SETUP_MARKER_FILE: &str = "setup-state";
+
+/// Returns the path of the setup state marker.
+#[must_use]
+pub fn setup_marker(paths: &Paths) -> PathBuf {
+    paths.state.join(SETUP_MARKER_FILE)
+}
+
+fn setup_state(paths: &Paths) -> &'static str {
+    match fs::read_to_string(setup_marker(paths))
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("complete") => "complete",
+        Some("required") => "required",
+        _ => "missing",
+    }
+}
+
+/// Whether setup completed and its configuration and CA material are valid.
+///
+/// Legacy installations without a setup state file are inferred from valid
+/// configuration and CA material and migrated by daemon startup.
+#[must_use]
+pub fn setup_complete(paths: &Paths) -> bool {
+    let valid = GlobalConfig::load(paths).ok().flatten().is_some()
+        && certificate::CaPaths::new(paths).ca_pair_is_valid();
+    valid && setup_state(paths) != "required"
+}
+
+/// Whether an existing installation predates the setup state marker.
+#[must_use]
+pub fn legacy_setup_complete(paths: &Paths) -> bool {
+    setup_state(paths) == "missing"
+        && GlobalConfig::load(paths).ok().flatten().is_some()
+        && certificate::CaPaths::new(paths).ca_pair_is_valid()
+}
+
+/// Records a completed setup after every mandatory step succeeded.
+///
+/// # Errors
+///
+/// Returns an error when the marker cannot be written atomically.
+pub fn mark_setup_complete(paths: &Paths) -> Result<()> {
+    atomic_write(&setup_marker(paths), b"complete\n", 0o600)
+}
+
+/// Records that the daemon started without a completed setup.
+///
+/// # Errors
+///
+/// Returns an error when the marker cannot be written atomically.
+pub fn mark_setup_required(paths: &Paths) -> Result<()> {
+    atomic_write(&setup_marker(paths), b"required\n", 0o600)
+}
+
 /// Web server used to serve a project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1806,10 +1864,10 @@ pub struct CaStatus {
     pub browser_trusted: bool,
     /// Whether the certificate and private key form a valid, matching pair.
     ///
-    /// `exists` only reports that both files are present; a mismatched or
-    /// unreadable pair still needs repair before trust can be installed.
-    /// `None` means the pair is absent or the daemon predates this field, so
-    /// clients fall back to the presence and trust flags.
+    /// `exists` only reports that both files are present; a mismatched,
+    /// partial, or unreadable pair still needs repair before trust can be
+    /// installed. `None` means the pair is absent or the daemon predates this
+    /// field, so clients fall back to the presence and trust flags.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valid: Option<bool>,
     /// Path of the CA certificate.
@@ -2519,6 +2577,44 @@ mod tests {
         let text = serde_json::to_string(&envelope).unwrap();
         let parsed: Envelope<Request> = serde_json::from_str(&text).unwrap();
         assert!(matches!(parsed.payload, Request::ResolveExecutionAt { .. }));
+    }
+
+    #[test]
+    fn setup_completion_requires_marker_valid_config_and_ca() {
+        let base = std::env::temp_dir().join(format!("leamp-setup-{}", Uuid::new_v4()));
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        paths.create().unwrap();
+        let marker = setup_marker(&paths);
+        assert!(!setup_complete(&paths));
+        certificate::CaPaths::new(&paths).ensure_ca().unwrap();
+        assert!(!setup_complete(&paths));
+        assert!(!legacy_setup_complete(&paths));
+        GlobalConfig::load_or_create(&paths).unwrap();
+        // Valid legacy material without a state file is recognized once.
+        assert!(setup_complete(&paths));
+        assert!(legacy_setup_complete(&paths));
+        mark_setup_required(&paths).unwrap();
+        assert!(!setup_complete(&paths));
+        assert!(!legacy_setup_complete(&paths));
+        mark_setup_complete(&paths).unwrap();
+        assert!(setup_complete(&paths));
+        assert!(marker.is_file());
+        std::fs::write(paths.config.join("config.toml"), "invalid = [").unwrap();
+        assert!(!setup_complete(&paths));
+        std::fs::write(
+            paths.config.join("config.toml"),
+            toml::to_string_pretty(&GlobalConfig::default()).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(paths.data.join("certs/leamp-ca.key"), "invalid").unwrap();
+        assert!(!setup_complete(&paths));
+        assert!(!legacy_setup_complete(&paths));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

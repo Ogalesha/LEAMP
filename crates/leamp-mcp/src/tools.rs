@@ -701,13 +701,14 @@ async fn status() -> Result<String, String> {
     }
 }
 
-/// Whether setup created the global configuration file.
+/// Whether setup completed and its configuration and CA material are valid.
 fn setup_complete(paths: &Paths) -> bool {
-    paths.config.join("config.toml").is_file()
+    leamp_core::setup_complete(paths)
 }
 
 /// Runs the setup workflow and captures its output.
 async fn setup(arguments: &Value) -> Result<String, String> {
+    let paths = paths()?;
     let shell_integration = optional_bool_strict(arguments, "shell_integration")?.unwrap_or(true);
     let output = if shell_integration {
         run_cli_output(&["setup"], ACTION_TIMEOUT).await?
@@ -715,7 +716,7 @@ async fn setup(arguments: &Value) -> Result<String, String> {
         run_cli_output(&["setup", "--no-shell-integration"], ACTION_TIMEOUT).await?
     };
     render(&json!({
-        "setup_complete": true,
+        "setup_complete": setup_complete(&paths),
         "shell_integration_requested": shell_integration,
         "stdout": output.stdout,
         "stderr": output.stderr,
@@ -880,9 +881,9 @@ async fn project_info(arguments: &Value) -> Result<String, String> {
 /// Validates, creates, and optionally synchronizes hosts for one project.
 async fn project_add(arguments: &Value) -> Result<String, String> {
     let path = expand_home_path(&required_string(arguments, "path")?)?;
-    let name = optional_string(arguments, "name");
-    let hostname = optional_string(arguments, "hostname");
-    let document_root = optional_string(arguments, "document_root").map(PathBuf::from);
+    let name = optional_string(arguments, "name")?;
+    let hostname = optional_string(arguments, "hostname")?;
+    let document_root = optional_string(arguments, "document_root")?.map(PathBuf::from);
     let profile = optional_parsed(arguments, "profile", parse_profile)?;
     let web_server = optional_parsed(arguments, "web", parse_web_server)?;
     let php = optional_parsed(arguments, "php", parse_php)?;
@@ -896,7 +897,7 @@ async fn project_add(arguments: &Value) -> Result<String, String> {
         return Err("`supervisor_args` requires `supervisor_command`".to_owned());
     }
     command.extend(supervisor_args);
-    let supervisor_enabled = optional_bool(arguments, "supervisor", false) || !command.is_empty();
+    let supervisor_enabled = optional_bool(arguments, "supervisor", false)? || !command.is_empty();
     let mut cron = Vec::new();
     for line in string_array(arguments, "cron")? {
         cron.push(parse_cron_line(&line).map_err(|error| error.to_string())?);
@@ -920,12 +921,12 @@ async fn project_add(arguments: &Value) -> Result<String, String> {
             command,
         },
         cron,
-        cron_preset: optional_bool(arguments, "cron_preset", false),
+        cron_preset: optional_bool(arguments, "cron_preset", false)?,
         clear_cron: false,
-        mail: optional_bool(arguments, "mail", false),
+        mail: optional_bool(arguments, "mail", false)?,
         web_port,
         database_port,
-        autostart: optional_bool(arguments, "autostart", false),
+        autostart: optional_bool(arguments, "autostart", false)?,
     };
     let added = daemon(Request::ProjectAdd(project)).await?;
     let mut output = match added {
@@ -933,7 +934,7 @@ async fn project_add(arguments: &Value) -> Result<String, String> {
         Response::Message(message) => json!({ "result": message }),
         _ => return Err(unexpected()),
     };
-    if optional_bool(arguments, "sync_hosts", true) {
+    if optional_bool(arguments, "sync_hosts", true)? {
         append_hosts_outcome(&mut output).await;
     }
     render(&output)
@@ -972,11 +973,12 @@ async fn project_update(arguments: &Value) -> Result<String, String> {
 async fn project_remove(arguments: &Value) -> Result<String, String> {
     require_confirm(arguments)?;
     let name = required_string(arguments, "name")?;
+    let sync_hosts = optional_bool(arguments, "sync_hosts", true)?;
     let Response::Message(message) = daemon(Request::ProjectRemove { name }).await? else {
         return Err(unexpected());
     };
     let mut output = json!({ "result": message });
-    if optional_bool(arguments, "sync_hosts", true) {
+    if sync_hosts {
         append_hosts_outcome(&mut output).await;
     }
     render(&output)
@@ -1019,9 +1021,7 @@ async fn project_exec(arguments: &Value) -> Result<String, String> {
     let Some((tool, extra)) = command.split_first() else {
         return Err("`command` must contain at least the executable".to_owned());
     };
-    let seconds = arguments
-        .get("timeout_seconds")
-        .and_then(Value::as_u64)
+    let seconds = optional_u64(arguments, "timeout_seconds")?
         .unwrap_or(EXEC_TIMEOUT_DEFAULT)
         .clamp(1, EXEC_TIMEOUT_MAX);
     let spec = match daemon(Request::ResolveExecution { name: name.clone() }).await? {
@@ -1312,7 +1312,7 @@ fn parse_cache(value: &str) -> Result<Cache, String> {
 
 /// Parses `leamp_project_update` arguments into mergeable update options.
 fn parse_update_options(arguments: &Value) -> Result<UpdateOptions, String> {
-    let document_root = optional_string(arguments, "document_root").map(PathBuf::from);
+    let document_root = optional_string(arguments, "document_root")?.map(PathBuf::from);
     let profile = optional_parsed(arguments, "profile", parse_profile)?;
     let web_server = optional_parsed(arguments, "web", parse_web_server)?;
     let php = optional_parsed(arguments, "php", parse_php)?;
@@ -1407,7 +1407,7 @@ async fn database_snapshots(arguments: &Value) -> Result<String, String> {
 /// Creates one database-only snapshot.
 async fn database_snapshot_create(arguments: &Value) -> Result<String, String> {
     let project = required_string(arguments, "name")?;
-    let name = optional_string(arguments, "snapshot_name").filter(|name| !name.trim().is_empty());
+    let name = optional_string(arguments, "snapshot_name")?.filter(|name| !name.trim().is_empty());
     match database_daemon(Request::DatabaseSnapshotCreate { project, name }).await? {
         Response::DatabaseOperation(result) => render(&result),
         _ => Err(unexpected()),
@@ -1418,8 +1418,8 @@ async fn database_snapshot_create(arguments: &Value) -> Result<String, String> {
 async fn database_snapshot_restore(arguments: &Value) -> Result<String, String> {
     require_confirm(arguments)?;
     let project = required_string(arguments, "name")?;
-    let latest = optional_bool(arguments, "latest", false);
-    let snapshot = optional_string(arguments, "snapshot");
+    let latest = optional_bool(arguments, "latest", false)?;
+    let snapshot = optional_string(arguments, "snapshot")?;
     let selector = match (snapshot, latest) {
         (Some(_), true) => {
             return Err("pass either `snapshot` or `latest: true`, not both".to_owned());
@@ -1430,7 +1430,7 @@ async fn database_snapshot_restore(arguments: &Value) -> Result<String, String> 
             return Err("pass a snapshot display name or `latest: true`".to_owned());
         }
     };
-    let safety_snapshot = optional_bool(arguments, "safety_snapshot", true);
+    let safety_snapshot = optional_bool(arguments, "safety_snapshot", true)?;
     match database_daemon(Request::DatabaseSnapshotRestore {
         project,
         snapshot: selector,
@@ -1480,7 +1480,7 @@ async fn database_snapshot_cleanup(arguments: &Value) -> Result<String, String> 
 async fn database_export(arguments: &Value) -> Result<String, String> {
     let project = required_string(arguments, "name")?;
     let destination = absolute_path(arguments, "destination")?;
-    let overwrite = optional_bool(arguments, "overwrite", false);
+    let overwrite = optional_bool(arguments, "overwrite", false)?;
     match database_daemon(Request::DatabaseExport {
         project,
         destination,
@@ -1499,8 +1499,8 @@ async fn database_import(arguments: &Value) -> Result<String, String> {
     require_confirm(arguments)?;
     let project = required_string(arguments, "name")?;
     let source = absolute_path(arguments, "source")?;
-    let no_drop = optional_bool(arguments, "no_drop", false);
-    let safety_snapshot = optional_bool(arguments, "safety_snapshot", true);
+    let no_drop = optional_bool(arguments, "no_drop", false)?;
+    let safety_snapshot = optional_bool(arguments, "safety_snapshot", true)?;
     match database_daemon(Request::DatabaseImport {
         project,
         source,
@@ -1519,7 +1519,11 @@ async fn database_import(arguments: &Value) -> Result<String, String> {
 async fn logs(arguments: &Value) -> Result<String, String> {
     let paths = paths()?;
     let directory = paths.state.join("logs");
-    let Some(file) = optional_string(arguments, "file") else {
+    let lines = optional_u64(arguments, "lines")?
+        .unwrap_or(200)
+        .clamp(1, LOG_LINES_MAX);
+    let lines = usize::try_from(lines).map_err(|_overflow| "invalid `lines`".to_owned())?;
+    let Some(file) = optional_string(arguments, "file")? else {
         let mut entries = tokio::fs::read_dir(&directory)
             .await
             .map_err(|error| format!("cannot list {}: {error}", directory.display()))?;
@@ -1556,12 +1560,6 @@ async fn logs(arguments: &Value) -> Result<String, String> {
     let content = tokio::fs::read_to_string(directory.join(&name))
         .await
         .map_err(|error| format!("cannot read log {name}: {error}"))?;
-    let lines = arguments
-        .get("lines")
-        .and_then(Value::as_u64)
-        .unwrap_or(200)
-        .clamp(1, LOG_LINES_MAX);
-    let lines = usize::try_from(lines).map_err(|_overflow| "invalid `lines`".to_owned())?;
     let total = content.lines().count();
     let tail: Vec<&str> = content.lines().rev().take(lines).collect();
     let tail: Vec<&str> = tail.into_iter().rev().collect();
@@ -1671,12 +1669,25 @@ fn required_string(arguments: &Value, key: &str) -> Result<String, String> {
         .ok_or_else(|| format!("missing required string argument `{key}`"))
 }
 
-/// Reads one optional string argument.
-fn optional_string(arguments: &Value, key: &str) -> Option<String> {
-    arguments
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
+/// Reads one optional string argument, rejecting non-string values.
+fn optional_string(arguments: &Value, key: &str) -> Result<Option<String>, String> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(_) => Err(format!("`{key}` must be a string")),
+    }
+}
+
+/// Reads one optional non-negative integer argument.
+fn optional_u64(arguments: &Value, key: &str) -> Result<Option<u64>, String> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(value)) => value
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("`{key}` must be a non-negative integer")),
+        Some(_) => Err(format!("`{key}` must be a non-negative integer")),
+    }
 }
 
 /// Reads one optional TCP port argument in the unprivileged range.
@@ -1694,12 +1705,9 @@ fn optional_port(arguments: &Value, key: &str) -> Result<Option<u16>, String> {
     }
 }
 
-/// Reads one optional boolean argument with a fallback.
-fn optional_bool(arguments: &Value, key: &str, fallback: bool) -> bool {
-    arguments
-        .get(key)
-        .and_then(Value::as_bool)
-        .unwrap_or(fallback)
+/// Reads one optional boolean argument with a fallback, rejecting other types.
+fn optional_bool(arguments: &Value, key: &str, fallback: bool) -> Result<bool, String> {
+    Ok(optional_bool_strict(arguments, key)?.unwrap_or(fallback))
 }
 
 /// Reads one optional boolean argument, distinguishing it from omission.
@@ -1994,6 +2002,14 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.contains("supervisor_command"));
+        let error = project_add(&json!({ "path": "/tmp", "mail": "false" }))
+            .await
+            .unwrap_err();
+        assert!(error.contains("boolean"), "{error}");
+        let error = project_add(&json!({ "path": "/tmp", "name": 7 }))
+            .await
+            .unwrap_err();
+        assert!(error.contains("string"), "{error}");
         let error = project_add(&json!({ "path": "   " })).await.unwrap_err();
         assert!(error.contains("path"));
         let error = project_update(&json!({ "name": "demo" }))
@@ -2007,6 +2023,51 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.contains("supervisor_command"));
+        let error = project_remove(&json!({
+            "name": "demo",
+            "confirm": true,
+            "sync_hosts": "false"
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("boolean"), "{error}");
+        let error = database_import(&json!({
+            "name": "demo",
+            "source": "/tmp/demo.sql",
+            "confirm": true,
+            "no_drop": "true"
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("boolean"), "{error}");
+        let error = database_export(&json!({
+            "name": "demo",
+            "destination": "/tmp/demo.sql",
+            "overwrite": 1
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("boolean"), "{error}");
+        let error = database_snapshot_restore(&json!({
+            "name": "demo",
+            "confirm": true,
+            "latest": "true"
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("boolean"), "{error}");
+        let error = project_exec(&json!({
+            "name": "demo",
+            "command": ["@php", "-v"],
+            "timeout_seconds": "5"
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("integer"), "{error}");
+        let error = logs(&json!({ "file": "demo.log", "lines": "5" }))
+            .await
+            .unwrap_err();
+        assert!(error.contains("integer"), "{error}");
     }
 
     #[test]
@@ -2040,6 +2101,12 @@ mod tests {
         std::fs::create_dir_all(&paths.config).unwrap();
         let config = "schema_version = 1\n\n[general]\ndomain_suffix = \"test\"\nhttps = true\nautostart = false\n\n[defaults]\nweb_server = \"nginx\"\nphp = \"8.5\"\ndatabase = \"none\"\ncache = \"none\"\ncomposer = \"2\"\nnode = \"24\"\n";
         std::fs::write(paths.config.join("config.toml"), config).unwrap();
+        leamp_core::certificate::CaPaths::new(&paths)
+            .ensure_ca()
+            .unwrap();
+        leamp_core::mark_setup_required(&paths).unwrap();
+        assert!(!setup_complete(&paths));
+        leamp_core::mark_setup_complete(&paths).unwrap();
         assert!(setup_complete(&paths));
         let output = settings_for(&paths).unwrap();
         let value: Value = serde_json::from_str(&output).unwrap();
@@ -2092,7 +2159,22 @@ mod tests {
         let arguments = json!({ "name": "demo", "flag": true, "items": ["a", "b"] });
         assert_eq!(required_string(&arguments, "name").unwrap(), "demo");
         let _ = required_string(&arguments, "missing").unwrap_err();
-        assert!(optional_bool(&arguments, "flag", false));
+        assert!(optional_bool(&arguments, "flag", false).unwrap());
+        let _ = optional_bool(&json!({ "flag": "true" }), "flag", false).unwrap_err();
+        let _ = optional_bool(&json!({ "flag": 1 }), "flag", false).unwrap_err();
+        assert_eq!(
+            optional_string(&json!({ "name": "demo" }), "name").unwrap(),
+            Some("demo".into())
+        );
+        assert_eq!(optional_string(&json!({}), "name").unwrap(), None);
+        let _ = optional_string(&json!({ "name": 4 }), "name").unwrap_err();
+        assert_eq!(
+            optional_u64(&json!({ "lines": 5 }), "lines").unwrap(),
+            Some(5)
+        );
+        assert_eq!(optional_u64(&json!({}), "lines").unwrap(), None);
+        let _ = optional_u64(&json!({ "lines": -1 }), "lines").unwrap_err();
+        let _ = optional_u64(&json!({ "lines": "5" }), "lines").unwrap_err();
         assert_eq!(string_array(&arguments, "items").unwrap(), ["a", "b"]);
         let _ = string_array(&json!({ "items": [1] }), "items").unwrap_err();
         assert_eq!(

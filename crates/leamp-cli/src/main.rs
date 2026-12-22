@@ -300,8 +300,14 @@ enum Toggle {
 enum CaCommand {
     /// Check HTTPS certificate trust.
     Status,
+    /// Trust the LEAMP HTTPS certificate.
     #[command(about = "Trust the LEAMP HTTPS certificate")]
     Install,
+    /// Repair an incomplete or invalid HTTPS certificate.
+    #[command(
+        about = "Archive invalid certificate material and create a valid trusted certificate"
+    )]
+    Repair,
     /// Remove HTTPS certificate trust.
     Remove,
 }
@@ -612,6 +618,12 @@ async fn main() -> Result<()> {
             command: CaCommand::Install,
         } => {
             install_ca(&paths)?;
+            return Ok(());
+        }
+        CommandKind::Ca {
+            command: CaCommand::Repair,
+        } => {
+            repair_ca(&paths).await?;
             return Ok(());
         }
         CommandKind::Ca {
@@ -1106,13 +1118,14 @@ async fn wait_for_daemon(paths: &Paths) -> Result<()> {
 
 fn setup(paths: &Paths, no_shell_integration: bool) -> Result<()> {
     paths.create()?;
-    let _ = leamp_core::GlobalConfig::load_or_create(paths)?;
     CaPaths::new(paths).ensure_ca()?;
     register_paths(paths)?;
     leamp_core::service::write_user_units(paths)?;
+    let _ = leamp_core::GlobalConfig::load_or_create(paths)?;
     if !no_shell_integration {
         install_integration_with_notice(paths);
     }
+    leamp_core::mark_setup_complete(paths)?;
     if cfg!(target_os = "macos") {
         println!(
             "Setup complete. Run `leamp ca install`, then `leamp start`. Login autostart is on; turn it off with `leamp autostart disable`."
@@ -2552,6 +2565,72 @@ fn install_ca(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
+fn archive_certificate_material(paths: &Paths) -> Result<PathBuf> {
+    let directory = paths.data.join("certs");
+    if !directory.exists() {
+        return Ok(directory);
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_millis());
+    let mut archive = paths.data.join(format!("certs.invalid-{stamp}"));
+    if archive.exists() {
+        archive = paths
+            .data
+            .join(format!("certs.invalid-{stamp}-{}", std::process::id()));
+    }
+    std::fs::rename(&directory, &archive)?;
+    Ok(archive)
+}
+
+async fn repair_ca(paths: &Paths) -> Result<()> {
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        leamp_core::send_request(paths, Request::Status),
+    )
+    .await
+    {
+        Ok(Ok(_)) => {
+            bail!("LEAMP is running. Run `leamp shutdown` before repairing the HTTPS certificate.")
+        }
+        Ok(Err(_)) => {}
+        Err(_) => {
+            bail!(
+                "LEAMP did not answer the status check. Stop it before repairing the HTTPS certificate."
+            )
+        }
+    }
+    let ca = CaPaths::new(paths);
+    match ca.ca_pair_state()? {
+        Some(true) => {
+            bail!(
+                "The LEAMP HTTPS certificate is already valid. Run `leamp ca install` to trust it."
+            )
+        }
+        None => {
+            bail!("No LEAMP HTTPS certificate found. Run `leamp setup` or `leamp ca install`.")
+        }
+        Some(false) => {}
+    }
+    if ca.cert.is_file() {
+        remove_ca(paths).context(
+            "cannot revoke the broken certificate before repairing it; certificate files were preserved",
+        )?;
+    } else {
+        leamp_core::platform::remove_browser_ca()?;
+    }
+    let archived = archive_certificate_material(paths)?;
+    let ca = CaPaths::new(paths);
+    ca.ensure_ca()?;
+    install_ca(paths)
+        .context("the CA was regenerated but trust installation failed; run `leamp ca install`")?;
+    println!(
+        "Previous certificate material archived at {}",
+        archived.display()
+    );
+    Ok(())
+}
+
 fn remove_ca(paths: &Paths) -> Result<()> {
     let ca = CaPaths::new(paths);
     if !ca.cert.is_file() {
@@ -2871,6 +2950,36 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn ca_repair_archives_invalid_material_and_creates_new_ca() {
+        let base = std::env::temp_dir().join(format!("leamp-ca-repair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        paths.create().unwrap();
+        let certs = paths.data.join("certs");
+        std::fs::write(certs.join("leamp-ca.crt"), b"broken certificate").unwrap();
+        std::fs::write(certs.join("leamp-ca.key"), b"broken key").unwrap();
+        let archive = archive_certificate_material(&paths).unwrap();
+        assert!(archive.is_dir());
+        assert_eq!(
+            std::fs::read(archive.join("leamp-ca.crt")).unwrap(),
+            b"broken certificate"
+        );
+        assert_eq!(
+            std::fs::read(archive.join("leamp-ca.key")).unwrap(),
+            b"broken key"
+        );
+        let ca = CaPaths::new(&paths);
+        ca.ensure_ca().unwrap();
+        assert!(ca.ca_pair_is_valid());
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

@@ -23,6 +23,14 @@ struct PendingRequest {
     query: Option<Query>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Completion {
+    Accepted,
+    Stale,
+    Replaced,
+    Ignored,
+}
+
 #[derive(Default)]
 pub(super) struct Requests {
     next_id: u64,
@@ -51,13 +59,13 @@ impl Requests {
 
     /// Completes exactly one owned task. Background snapshots are accepted
     /// only if no mutation or newer query has superseded them.
-    pub(super) fn complete(&mut self, ticket: Ticket) -> bool {
+    pub(super) fn complete_ticket(&mut self, ticket: Ticket) -> Completion {
         if !self
             .pending
             .get(&ticket.id)
             .is_some_and(|request| request.ticket == ticket)
         {
-            return false;
+            return Completion::Ignored;
         }
         let request = self
             .pending
@@ -68,11 +76,22 @@ impl Requests {
             if latest {
                 self.latest.remove(&query);
             }
-            latest && ticket.generation == self.generation
+            if !latest {
+                Completion::Replaced
+            } else if ticket.generation == self.generation {
+                Completion::Accepted
+            } else {
+                Completion::Stale
+            }
         } else {
             self.generation += 1;
-            true
+            Completion::Accepted
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn complete(&mut self, ticket: Ticket) -> bool {
+        self.complete_ticket(ticket) == Completion::Accepted
     }
 
     pub(super) fn foreground_pending(&self) -> usize {

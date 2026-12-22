@@ -516,46 +516,46 @@ impl Lang {
     pub fn ca_invalid_body(self) -> &'static str {
         match self {
             Self::English => {
-                "The certificate files are incomplete or don't match. Remove them with `leamp ca remove` and install the certificate again."
+                "The certificate files are incomplete or don't match. Remove them with `leamp ca repair` and install the certificate again."
             }
             Self::Italiano => {
-                "I file del certificato sono incompleti o non corrispondono. Rimuovili con `leamp ca remove` e installa di nuovo il certificato."
+                "I file del certificato sono incompleti o non corrispondono. Rimuovili con `leamp ca repair` e installa di nuovo il certificato."
             }
             Self::Shqip => {
-                "Skedarët e certifikatës janë të paplotë ose nuk përputhen. Hiqi me `leamp ca remove` dhe instalo përsëri certifikatën."
+                "Skedarët e certifikatës janë të paplotë ose nuk përputhen. Hiqi me `leamp ca repair` dhe instalo përsëri certifikatën."
             }
             Self::Spanish => {
-                "Los archivos del certificado están incompletos o no coinciden. Elimínalos con `leamp ca remove` e instala el certificado de nuevo."
+                "Los archivos del certificado están incompletos o no coinciden. Elimínalos con `leamp ca repair` e instala el certificado de nuevo."
             }
             Self::French => {
-                "Les fichiers du certificat sont incomplets ou ne correspondent pas. Supprimez-les avec `leamp ca remove` et réinstallez le certificat."
+                "Les fichiers du certificat sont incomplets ou ne correspondent pas. Supprimez-les avec `leamp ca repair` et réinstallez le certificat."
             }
             Self::Portuguese => {
-                "Os arquivos do certificado estão incompletos ou não correspondem. Remova-os com `leamp ca remove` e instale o certificado novamente."
+                "Os arquivos do certificado estão incompletos ou não correspondem. Remova-os com `leamp ca repair` e instale o certificado novamente."
             }
             Self::Russian => {
-                "Файлы сертификата неполные или не совпадают. Удалите их с помощью `leamp ca remove` и установите сертификат заново."
+                "Файлы сертификата неполные или не совпадают. Удалите их с помощью `leamp ca repair` и установите сертификат заново."
             }
             Self::Polish => {
-                "Pliki certyfikatu są niekompletne lub nie pasują. Usuń je poleceniem `leamp ca remove` i zainstaluj certyfikat ponownie."
+                "Pliki certyfikatu są niekompletne lub nie pasują. Usuń je poleceniem `leamp ca repair` i zainstaluj certyfikat ponownie."
             }
             Self::Ukrainian => {
-                "Файли сертифіката неповні або не збігаються. Видаліть їх за допомогою `leamp ca remove` і встановіть сертифікат знову."
+                "Файли сертифіката неповні або не збігаються. Видаліть їх за допомогою `leamp ca repair` і встановіть сертифікат знову."
             }
             Self::Turkish => {
-                "Sertifika dosyaları eksik veya eşleşmiyor. `leamp ca remove` ile kaldırıp sertifikayı yeniden yükleyin."
+                "Sertifika dosyaları eksik veya eşleşmiyor. `leamp ca repair` ile kaldırıp sertifikayı yeniden yükleyin."
             }
             Self::Greek => {
-                "Τα αρχεία του πιστοποιητικού είναι ελλιπή ή δεν ταιριάζουν. Αφαιρέστε τα με `leamp ca remove` και εγκαταστήστε ξανά το πιστοποιητικό."
+                "Τα αρχεία του πιστοποιητικού είναι ελλιπή ή δεν ταιριάζουν. Αφαιρέστε τα με `leamp ca repair` και εγκαταστήστε ξανά το πιστοποιητικό."
             }
             Self::Hindi => {
-                "प्रमाणपत्र फ़ाइलें अधूरी हैं या मेल नहीं खातीं। उन्हें `leamp ca remove` से हटाएँ और प्रमाणपत्र फिर से इंस्टॉल करें।"
+                "प्रमाणपत्र फ़ाइलें अधूरी हैं या मेल नहीं खातीं। उन्हें `leamp ca repair` से हटाएँ और प्रमाणपत्र फिर से इंस्टॉल करें।"
             }
             Self::Chinese => {
-                "证书文件不完整或不匹配。请使用 `leamp ca remove` 删除它们，然后重新安装证书。"
+                "证书文件不完整或不匹配。请使用 `leamp ca repair` 删除它们，然后重新安装证书。"
             }
             Self::Swedish => {
-                "Certifikatfilerna är ofullständiga eller matchar inte. Ta bort dem med `leamp ca remove` och installera certifikatet igen."
+                "Certifikatfilerna är ofullständiga eller matchar inte. Ta bort dem med `leamp ca repair` och installera certifikatet igen."
             }
         }
     }

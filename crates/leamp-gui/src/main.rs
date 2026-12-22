@@ -470,9 +470,11 @@ struct LeampApp {
     queued_add: Option<NewProject>,
     picker: Option<DirectoryPicker>,
     remove_confirmation: Option<String>,
+    remove_confirmation_id: Option<String>,
     shell_remove_confirmation: bool,
     stop_confirmation: bool,
     details: Option<String>,
+    details_id: Option<String>,
     environment: Option<BTreeMap<String, String>>,
     environment_error: Option<String>,
     database_for: Option<String>,
@@ -486,6 +488,8 @@ struct LeampApp {
     database_confirm: Option<DatabaseConfirm>,
     notice: Option<Notice>,
     requests: requests::Requests,
+    ca_refresh_pending: bool,
+    shell_refresh_pending: bool,
     project_transition: Option<(String, ProjectTransition)>,
     last_refresh: Instant,
     last_view: View,
@@ -544,9 +548,11 @@ impl LeampApp {
             queued_add: None,
             picker: None,
             remove_confirmation: None,
+            remove_confirmation_id: None,
             shell_remove_confirmation: false,
             stop_confirmation: false,
             details: None,
+            details_id: None,
             environment: None,
             environment_error: None,
             database_for: None,
@@ -560,6 +566,8 @@ impl LeampApp {
             database_confirm: None,
             notice,
             requests: requests::Requests::default(),
+            ca_refresh_pending: false,
+            shell_refresh_pending: false,
             project_transition: None,
             last_refresh: Instant::now(),
             last_view: View::Dashboard,
@@ -578,14 +586,28 @@ impl LeampApp {
         self.daemon.is_online()
     }
 
+    fn daemon_ready(&self) -> bool {
+        self.daemon == DaemonState::Running
+    }
+
+    fn mutations_enabled(&self) -> bool {
+        self.daemon_ready() && self.requests.foreground_pending() == 0
+    }
+
     fn refresh_all(&mut self) {
         if self.paths.is_none() {
             return;
         }
+        self.ca_refresh_pending = false;
         self.request(Action::RefreshStatus, Request::Status);
         self.request(Action::LoadProjects, Request::ProjectList);
         self.request(Action::LoadCa, Request::CaStatus);
         self.last_refresh = Instant::now();
+    }
+
+    fn refresh_ca(&mut self) {
+        self.ca_refresh_pending = false;
+        self.request(Action::LoadCa, Request::CaStatus);
     }
 
     fn request(&mut self, action: Action, request: Request) {
@@ -664,6 +686,11 @@ impl LeampApp {
     }
 
     fn refresh_shell_integration(&mut self) {
+        self.shell_refresh_pending = false;
+        if self.paths.is_none() {
+            self.shell_integration = None;
+            return;
+        }
         match leamp_cli_path() {
             Ok(program) => self.run_query_command(
                 Action::LoadShellIntegration,
@@ -673,6 +700,72 @@ impl LeampApp {
             Err(error) => {
                 self.shell_integration = None;
                 self.shell_integration_error = Some(error);
+            }
+        }
+    }
+
+    fn clear_database_panel(&mut self) {
+        self.database_for = None;
+        self.database_snapshots.clear();
+        self.database_loaded = false;
+        self.database_error = None;
+        self.database_name.clear();
+        self.database_safety = true;
+        self.database_dialog = None;
+        self.database_dialog_error = None;
+        self.database_confirm = None;
+    }
+
+    fn clear_project_details(&mut self) {
+        self.details = None;
+        self.details_id = None;
+        self.environment = None;
+        self.environment_error = None;
+        self.clear_database_panel();
+    }
+
+    fn reconcile_project_state(&mut self) {
+        if let Some(name) = self.details.clone() {
+            let current = self
+                .projects
+                .iter()
+                .find(|item| item.project.name == name)
+                .filter(|item| {
+                    self.details_id.as_deref() == Some(item.project.id.to_string().as_str())
+                });
+            if current.is_none() {
+                self.clear_project_details();
+            }
+        }
+        if let Some(name) = self.remove_confirmation.clone() {
+            let matches = self
+                .projects
+                .iter()
+                .find(|item| item.project.name == name)
+                .is_some_and(|item| {
+                    self.remove_confirmation_id.as_deref()
+                        == Some(item.project.id.to_string().as_str())
+                });
+            if !matches {
+                self.remove_confirmation = None;
+                self.remove_confirmation_id = None;
+            }
+        }
+        if let Some((name, _)) = self.project_transition.clone()
+            && !self.projects.iter().any(|item| item.project.name == name)
+        {
+            self.project_transition = None;
+        }
+        if let Some(project) = self.edit_project.clone()
+            && !self
+                .projects
+                .iter()
+                .any(|item| item.project.id == project.id)
+        {
+            self.edit_project = None;
+            self.form = AddProjectForm::default();
+            if self.view == View::EditProject {
+                self.view = View::Projects;
             }
         }
     }
@@ -707,11 +800,27 @@ impl LeampApp {
 
     fn receive_events(&mut self) {
         while let Ok(event) = self.receiver.try_recv() {
-            let ticket = match &event {
-                GuiEvent::Response { ticket, .. } | GuiEvent::Command { ticket, .. } => *ticket,
+            let (ticket, action) = match &event {
+                GuiEvent::Response { ticket, action, .. }
+                | GuiEvent::Command { ticket, action, .. } => (*ticket, action.clone()),
             };
-            if !self.requests.complete(ticket) {
-                continue;
+            match self.requests.complete_ticket(ticket) {
+                requests::Completion::Ignored | requests::Completion::Replaced => continue,
+                requests::Completion::Stale => {
+                    if let Some(query) = action.query()
+                        && !self.requests.pending(&query)
+                    {
+                        match query {
+                            requests::Query::Certificate => self.ca_refresh_pending = true,
+                            requests::Query::ShellIntegration => {
+                                self.shell_refresh_pending = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
+                requests::Completion::Accepted => {}
             }
             match event {
                 GuiEvent::Response { action, result, .. } => self.handle_response(action, *result),
@@ -774,6 +883,7 @@ impl LeampApp {
                 self.projects_loaded = true;
                 self.projects_error = None;
                 self.projects = projects;
+                self.reconcile_project_state();
                 if self.requests.foreground_pending() == 0 {
                     self.project_transition = None;
                 }
@@ -838,6 +948,7 @@ impl LeampApp {
                 self.form = AddProjectForm::default();
                 self.edit_project = None;
                 self.details = Some(name);
+                self.details_id = Some(project.project.id.to_string());
                 self.view = View::Projects;
                 self.request(Action::LoadProjects, Request::ProjectList);
                 self.request(Action::RefreshStatus, Request::Status);
@@ -861,7 +972,17 @@ impl LeampApp {
             }
             (Action::RemoveProject, Response::Message(_)) => {
                 self.notice = Some(Notice::success(self.lang.notice_project_removed()));
-                self.remove_confirmation = None;
+                self.remove_confirmation_id = None;
+                if let Some(name) = self.remove_confirmation.take() {
+                    if self.details.as_deref() == Some(name.as_str()) {
+                        self.clear_project_details();
+                    }
+                    if let Some((active_name, _)) = &self.project_transition
+                        && active_name == &name
+                    {
+                        self.project_transition = None;
+                    }
+                }
                 self.request(Action::LoadProjects, Request::ProjectList);
                 self.sync_hosts();
             }
@@ -960,6 +1081,11 @@ impl LeampApp {
                 Action::Setup => {
                     self.queued_add = None;
                     self.daemon = self.daemon.after_setup_error();
+                    self.refresh_ca();
+                    self.refresh_shell_integration();
+                }
+                Action::InstallCa => self.refresh_ca(),
+                Action::InstallShellIntegration | Action::RemoveShellIntegration => {
                     self.refresh_shell_integration();
                 }
                 _ => {}
@@ -973,7 +1099,7 @@ impl LeampApp {
             }
             (Action::InstallCa, Ok(_)) => {
                 self.notice = Some(Notice::success(self.lang.notice_ca()));
-                self.request(Action::LoadCa, Request::CaStatus);
+                self.refresh_ca();
             }
             (Action::LoadShellIntegration, Ok(output)) => {
                 match serde_json::from_str::<ShellIntegrationStatus>(&output) {
@@ -1038,9 +1164,7 @@ impl LeampApp {
     fn edit_project_settings(&mut self, project: &Project) {
         self.form = AddProjectForm::from_project(project);
         self.edit_project = Some(project.clone());
-        self.details = None;
-        self.environment = None;
-        self.environment_error = None;
+        self.clear_project_details();
         self.view = View::EditProject;
     }
 
@@ -1124,6 +1248,9 @@ impl LeampApp {
     }
 
     fn sync_hosts(&mut self) {
+        if self.paths.is_none() {
+            return;
+        }
         match leamp_cli_path() {
             Ok(program) => self.run_command(
                 Action::SyncHosts,
@@ -1511,7 +1638,7 @@ impl LeampApp {
             && self
                 .ca
                 .as_ref()
-                .is_some_and(|ca| ca.exists && !ca.trusted && ca.valid != Some(false));
+                .is_some_and(|ca| !ca.trusted && ca.valid != Some(false));
         let (title, body) = if !self.daemon_online()
             && self.needs_setup()
             && state != EnvironmentState::Checking
@@ -2485,26 +2612,18 @@ impl LeampApp {
         };
         if details.clicked() {
             if expanded {
-                self.details = None;
-                self.database_for = None;
-                self.database_dialog = None;
-                self.database_dialog_error = None;
-                self.database_confirm = None;
+                self.clear_project_details();
             } else {
+                self.clear_project_details();
                 self.details = Some(item.project.name.clone());
-                self.environment = None;
-                self.environment_error = None;
-                self.database_for = None;
-                self.database_dialog = None;
-                self.database_dialog_error = None;
-                self.database_confirm = None;
+                self.details_id = Some(item.project.id.to_string());
             }
         }
     }
 
     fn project_edit_action(&mut self, ui: &mut egui::Ui, item: &ProjectStatus, wide: bool) {
         let lang = self.lang;
-        let enabled = self.daemon_online() && self.requests.foreground_pending() == 0;
+        let enabled = self.mutations_enabled();
         let edit = if wide {
             Pill::new("", PillKind::Ghost)
                 .icon_only(Icon::Pencil, lang.action_edit())
@@ -2526,7 +2645,7 @@ impl LeampApp {
 
     fn project_delete_action(&mut self, ui: &mut egui::Ui, item: &ProjectStatus, wide: bool) {
         let lang = self.lang;
-        let enabled = self.daemon_online() && self.requests.foreground_pending() == 0;
+        let enabled = self.mutations_enabled();
         let delete = if wide {
             Pill::new("", PillKind::GhostDanger)
                 .icon_only(Icon::Trash, lang.action_delete())
@@ -2543,12 +2662,13 @@ impl LeampApp {
         };
         if delete.clicked() {
             self.remove_confirmation = Some(item.project.name.clone());
+            self.remove_confirmation_id = Some(item.project.id.to_string());
         }
     }
 
     fn project_lifecycle_actions(&mut self, ui: &mut egui::Ui, item: &ProjectStatus, wide: bool) {
         let lang = self.lang;
-        if !self.daemon_online() {
+        if !self.daemon_ready() {
             return;
         }
         if let Some((name, _)) = &self.project_transition
@@ -2571,7 +2691,7 @@ impl LeampApp {
                 .icon(Icon::Play)
                 .height(36.0)
                 .min_width(96.0)
-                .enabled(self.requests.foreground_pending() == 0)
+                .enabled(self.mutations_enabled())
                 .show(ui);
             if start.clicked() {
                 self.project_transition =
@@ -2597,14 +2717,14 @@ impl LeampApp {
             Pill::new("", PillKind::Secondary)
                 .icon_only(Icon::Stop, hint)
                 .height(36.0)
-                .enabled(self.requests.foreground_pending() == 0)
+                .enabled(self.mutations_enabled())
                 .show(ui)
                 .on_hover_text(hint)
         } else {
             Pill::new(lang.action_stop(), PillKind::Secondary)
                 .icon(Icon::Stop)
                 .height(36.0)
-                .enabled(self.requests.foreground_pending() == 0)
+                .enabled(self.mutations_enabled())
                 .show(ui)
                 .on_hover_text(hint)
         };
@@ -2626,14 +2746,14 @@ impl LeampApp {
             Pill::new("", PillKind::Secondary)
                 .icon_only(Icon::Refresh, lang.action_restart())
                 .height(36.0)
-                .enabled(self.requests.foreground_pending() == 0)
+                .enabled(self.mutations_enabled())
                 .show(ui)
                 .on_hover_text(lang.action_restart())
         } else {
             Pill::new(lang.action_restart(), PillKind::Secondary)
                 .icon(Icon::Refresh)
                 .height(36.0)
-                .enabled(self.requests.foreground_pending() == 0)
+                .enabled(self.mutations_enabled())
                 .show(ui)
         };
         if restart.clicked() {
@@ -2749,9 +2869,7 @@ impl LeampApp {
             ui.horizontal(|ui| {
                 if Pill::new(lang.reveal_environment(), PillKind::Secondary)
                     .height(36.0)
-                    .enabled(
-                        self.daemon_online() && self.requests.foreground_pending() == 0 && !loading,
-                    )
+                    .enabled(self.mutations_enabled() && !loading)
                     .show(ui)
                     .clicked()
                 {
@@ -2892,7 +3010,7 @@ impl LeampApp {
         let loading = self
             .requests
             .pending(&requests::Query::Snapshots(project.name.clone()));
-        if self.daemon_online()
+        if self.daemon_ready()
             && self.requests.foreground_pending() == 0
             && !self.database_loaded
             && !loading
@@ -2900,7 +3018,7 @@ impl LeampApp {
         {
             self.load_snapshots(&project.name);
         }
-        let enabled = self.daemon_online() && self.requests.foreground_pending() == 0;
+        let enabled = self.mutations_enabled();
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let label = form_label(ui, lang.database_snapshot_name());
@@ -3107,6 +3225,7 @@ impl LeampApp {
         };
         let lang = self.lang;
         let busy = self.requests.foreground_pending() > 0;
+        let ready = self.daemon_ready();
         match dialog {
             DatabaseDialog::Export {
                 project,
@@ -3139,7 +3258,7 @@ impl LeampApp {
                             if Pill::new(lang.database_export(), PillKind::Primary)
                                 .icon(Icon::Download)
                                 .height(36.0)
-                                .enabled(!busy)
+                                .enabled(!busy && ready)
                                 .show(ui)
                                 .clicked()
                             {
@@ -3215,7 +3334,7 @@ impl LeampApp {
                             if Pill::new(lang.database_import(), PillKind::Danger)
                                 .icon(Icon::Warning)
                                 .height(36.0)
-                                .enabled(!busy)
+                                .enabled(!busy && ready)
                                 .show(ui)
                                 .clicked()
                             {
@@ -3274,6 +3393,7 @@ impl LeampApp {
         };
         let lang = self.lang;
         let busy = self.requests.foreground_pending() > 0;
+        let ready = self.daemon_ready();
         let modal = egui::Modal::new(egui::Id::new("database_confirm")).show(context, |ui| {
             ui.set_width(theme::MODAL_WIDTH);
             match &confirm {
@@ -3308,7 +3428,7 @@ impl LeampApp {
                         if Pill::new(lang.database_restore(), PillKind::Danger)
                             .icon(Icon::Warning)
                             .height(36.0)
-                            .enabled(!busy)
+                            .enabled(!busy && ready)
                             .show(ui)
                             .clicked()
                         {
@@ -3351,7 +3471,7 @@ impl LeampApp {
                         if Pill::new(lang.action_delete(), PillKind::Danger)
                             .icon(Icon::Trash)
                             .height(36.0)
-                            .enabled(!busy)
+                            .enabled(!busy && ready)
                             .show(ui)
                             .clicked()
                         {
@@ -3388,7 +3508,7 @@ impl LeampApp {
                         if Pill::new(lang.database_cleanup(), PillKind::Danger)
                             .icon(Icon::Trash)
                             .height(36.0)
-                            .enabled(!busy)
+                            .enabled(!busy && ready)
                             .show(ui)
                             .clicked()
                         {
@@ -3492,7 +3612,14 @@ impl LeampApp {
                 .icon(Icon::Check)
                 .height(theme::COMMAND_HEIGHT)
                 .min_width(150.0)
-                .enabled(self.requests.foreground_pending() == 0)
+                .enabled(
+                    self.requests.foreground_pending() == 0
+                        && if editing {
+                            self.daemon_ready()
+                        } else {
+                            self.daemon_ready() || !self.daemon_online()
+                        },
+                )
                 .show(ui)
                 .clicked();
                 if Pill::new(lang.cancel(), PillKind::Ghost)
@@ -3520,7 +3647,7 @@ impl LeampApp {
                                 input: request,
                             },
                         );
-                    } else if self.daemon_online() {
+                    } else if self.daemon_ready() {
                         self.request(Action::AddProject, Request::ProjectAdd(request));
                     } else {
                         self.queued_add = Some(request);
@@ -3940,7 +4067,7 @@ impl LeampApp {
                 if Pill::new(lang.delete_confirm(), PillKind::Danger)
                     .icon(Icon::Trash)
                     .height(36.0)
-                    .enabled(self.requests.foreground_pending() == 0)
+                    .enabled(self.mutations_enabled())
                     .show(ui)
                     .clicked()
                 {
@@ -3955,11 +4082,13 @@ impl LeampApp {
                     .clicked()
                 {
                     self.remove_confirmation = None;
+                    self.remove_confirmation_id = None;
                 }
             });
         });
         if modal.should_close() && self.requests.foreground_pending() == 0 {
             self.remove_confirmation = None;
+            self.remove_confirmation_id = None;
         }
     }
 
@@ -4020,7 +4149,7 @@ impl LeampApp {
                 if Pill::new(lang.stop_leamp(), PillKind::Danger)
                     .icon(Icon::Stop)
                     .height(36.0)
-                    .enabled(self.requests.foreground_pending() == 0)
+                    .enabled(self.mutations_enabled())
                     .show(ui)
                     .clicked()
                 {
@@ -4042,9 +4171,7 @@ impl LeampApp {
     }
 
     fn setup_complete(&self) -> bool {
-        self.paths
-            .as_ref()
-            .is_some_and(|paths| paths.config.join("config.toml").is_file())
+        self.paths.as_ref().is_some_and(leamp_core::setup_complete)
     }
 
     fn needs_setup(&self) -> bool {
@@ -4153,6 +4280,14 @@ impl eframe::App for LeampApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
         self.receive_events();
+        if self.requests.foreground_pending() == 0 {
+            if self.ca_refresh_pending && self.daemon_online() {
+                self.refresh_ca();
+            }
+            if self.shell_refresh_pending {
+                self.refresh_shell_integration();
+            }
+        }
         if self.requests.background_pending() == 0 && self.last_refresh.elapsed() > REFRESH_INTERVAL
         {
             if self.daemon_online() && self.requests.foreground_pending() == 0 {
@@ -6186,6 +6321,139 @@ mod tests {
             }
         }
         fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn stopping_daemon_disables_mutations_until_serving() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Running;
+        assert!(app.mutations_enabled());
+        let pending = app.requests.begin(None);
+        assert!(!app.mutations_enabled());
+        assert!(app.requests.complete(pending));
+        app.daemon = DaemonState::Stopping;
+        assert!(!app.daemon_ready());
+        assert!(app.daemon_online());
+        assert!(!app.mutations_enabled());
+        app.daemon = DaemonState::Running;
+        assert!(app.mutations_enabled());
+    }
+
+    #[test]
+    fn project_refresh_clears_stale_details_and_database_state() {
+        let path = test_source("stale-selection");
+        let form = AddProjectForm {
+            path: path.display().to_string(),
+            ..Default::default()
+        };
+        let old = Project::from_new(
+            form.to_request(Lang::English).unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        let replacement = Project::from_new(
+            form.to_request(Lang::English).unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Running;
+        app.projects_loaded = true;
+        app.details = Some(old.name.clone());
+        app.details_id = Some(old.id.to_string());
+        app.environment = Some(BTreeMap::from([("APP_KEY".into(), "old".into())]));
+        app.database_for = Some(old.name.clone());
+        app.database_loaded = true;
+        app.database_error = Some("old error".into());
+        app.database_confirm = Some(DatabaseConfirm::Cleanup {
+            project: old.name.clone(),
+        });
+        app.remove_confirmation = Some(old.name.clone());
+        app.remove_confirmation_id = Some(old.id.to_string());
+        app.handle_response(
+            Action::LoadProjects,
+            Ok(Response::Projects(vec![ProjectStatus {
+                project: old.clone(),
+                running: false,
+                recovery_needed: false,
+                mail_web_url: None,
+                public_url: None,
+            }])),
+        );
+        assert_eq!(app.details.as_deref(), Some(old.name.as_str()));
+        assert_eq!(app.details_id.as_deref(), Some(old.id.to_string().as_str()));
+        assert!(app.environment.is_some());
+        assert!(app.database_loaded);
+        assert!(app.database_confirm.is_some());
+
+        app.handle_response(
+            Action::LoadProjects,
+            Ok(Response::Projects(vec![ProjectStatus {
+                project: replacement.clone(),
+                running: false,
+                recovery_needed: false,
+                mail_web_url: None,
+                public_url: None,
+            }])),
+        );
+        assert!(app.details.is_none());
+        assert!(app.details_id.is_none());
+        assert!(app.environment.is_none());
+        assert_eq!(app.database_for, None);
+        assert!(!app.database_loaded);
+        assert!(app.database_error.is_none());
+        assert!(app.database_confirm.is_none());
+        assert_eq!(app.remove_confirmation, None);
+
+        app.details = Some(replacement.name.clone());
+        app.details_id = Some(replacement.id.to_string());
+        app.environment = Some(BTreeMap::from([("APP_KEY".into(), "old".into())]));
+        app.database_for = Some(replacement.name.clone());
+        app.remove_confirmation = Some(replacement.name.clone());
+        app.remove_confirmation_id = Some(replacement.id.to_string());
+        app.handle_response(
+            Action::RemoveProject,
+            Ok(Response::Message("removed".into())),
+        );
+        assert!(app.details.is_none());
+        assert!(app.environment.is_none());
+        assert!(app.database_for.is_none());
+        assert!(app.remove_confirmation.is_none());
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn superseded_ca_and_shell_queries_are_retried() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        let ca_query = app.requests.begin(Some(requests::Query::Certificate));
+        let shell_query = app.requests.begin(Some(requests::Query::ShellIntegration));
+        let mutation = app.requests.begin(None);
+        assert!(app.requests.complete(mutation));
+        app.sender
+            .send(GuiEvent::Response {
+                ticket: ca_query,
+                action: Action::LoadCa,
+                result: Box::new(Ok(Response::Error {
+                    code: "stale".into(),
+                    message: "superseded".into(),
+                })),
+            })
+            .unwrap();
+        app.sender
+            .send(GuiEvent::Command {
+                ticket: shell_query,
+                action: Action::LoadShellIntegration,
+                result: Ok("{}".into()),
+            })
+            .unwrap();
+        app.receive_events();
+        assert!(app.ca_refresh_pending);
+        assert!(app.shell_refresh_pending);
+
+        app.handle_command(Action::InstallCa, Err("denied".into()));
+        app.handle_command(Action::InstallShellIntegration, Err("denied".into()));
+        assert!(!app.ca_refresh_pending);
+        assert!(!app.shell_refresh_pending);
     }
 
     #[test]

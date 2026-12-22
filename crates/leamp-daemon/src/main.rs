@@ -306,8 +306,16 @@ async fn main() -> Result<()> {
     let mut listener = leamp_core::transport::DaemonListener::bind(&paths)
         .await
         .context("bind daemon endpoint")?;
+    let setup_marker = leamp_core::setup_marker(&paths);
+    let setup_marker_existed = setup_marker.exists();
+    let legacy_setup = leamp_core::legacy_setup_complete(&paths);
     let config = GlobalConfig::load_or_create(&paths)?;
     CaPaths::new(&paths).ensure_ca()?;
+    if legacy_setup {
+        leamp_core::mark_setup_complete(&paths)?;
+    } else if !setup_marker_existed {
+        leamp_core::mark_setup_required(&paths)?;
+    }
     ensure_project_ports(&paths)?;
     initialize_gateway_endpoint(&paths)?;
     let mut restore = load_desired_running(&paths)?;
@@ -820,26 +828,26 @@ async fn execute(request: Request, state: &Arc<State>) -> leamp_core::Result<Res
             })?;
             execution_spec(state, project)
         }
-        Request::CaStatus => {
-            let ca = CaPaths::new(&state.paths);
-            let exists = ca.cert.is_file() && ca.key.is_file();
-            let system_trusted =
-                exists && leamp_core::platform::TrustStore::detect()?.trusted(&ca.cert);
-            let browser_trusted = exists && leamp_core::platform::browser_ca_trusted(&ca.cert);
-            // `None` when the pair is absent: there is nothing to repair yet,
-            // and the normal install flow should create it.
-            let valid = exists.then(|| ca.ca_pair_is_valid());
-            Ok(Response::Ca(CaStatus {
-                exists,
-                trusted: system_trusted && browser_trusted,
-                system_trusted,
-                browser_trusted,
-                valid,
-                certificate: ca.cert,
-            }))
-        }
+        Request::CaStatus => Ok(Response::Ca(ca_status(&state.paths)?)),
         Request::Doctor => Ok(Response::Diagnostics(doctor(state))),
     }
+}
+
+fn ca_status(paths: &Paths) -> leamp_core::Result<CaStatus> {
+    let ca = CaPaths::new(paths);
+    let exists = ca.cert.is_file() && ca.key.is_file();
+    let valid = ca.ca_pair_state().unwrap_or(Some(false));
+    let system_trusted =
+        valid == Some(true) && leamp_core::platform::TrustStore::detect()?.trusted(&ca.cert);
+    let browser_trusted = valid == Some(true) && leamp_core::platform::browser_ca_trusted(&ca.cert);
+    Ok(CaStatus {
+        exists,
+        trusted: system_trusted && browser_trusted,
+        system_trusted,
+        browser_trusted,
+        valid,
+        certificate: ca.cert,
+    })
 }
 
 fn running_message(state: &State, name: &str) -> leamp_core::Result<Response> {
@@ -2584,16 +2592,20 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
         });
     }
     let ca = CaPaths::new(&state.paths);
+    let ca_state = ca.ca_pair_state().unwrap_or(Some(false));
     let ca_exists = ca.cert.is_file() && ca.key.is_file();
-    let system_ca_trusted = ca_exists
+    let system_ca_trusted = ca_state == Some(true)
         && leamp_core::platform::TrustStore::detect().is_ok_and(|store| store.trusted(&ca.cert));
-    let browser_ca_trusted = ca_exists && leamp_core::platform::browser_ca_trusted(&ca.cert);
+    let browser_ca_trusted =
+        ca_state == Some(true) && leamp_core::platform::browser_ca_trusted(&ca.cert);
     let ca_trusted = system_ca_trusted && browser_ca_trusted;
     checks.push(Diagnostic {
         level: if ca_trusted { "OK" } else { "WARNING" }.into(),
         check: "HTTPS certificate".into(),
         detail: if ca_trusted {
             "HTTPS certificate trusted by the system and Chromium browsers".into()
+        } else if ca_state == Some(false) {
+            "HTTPS certificate material is incomplete or invalid".into()
         } else if system_ca_trusted {
             "HTTPS certificate trusted by the system, but not Chromium browsers".into()
         } else if browser_ca_trusted {
@@ -2603,7 +2615,13 @@ fn doctor(state: &State) -> Vec<Diagnostic> {
         } else {
             "HTTPS certificate is missing".into()
         },
-        fix: (!ca_trusted).then(|| "Run `leamp ca install`".into()),
+        fix: (!ca_trusted).then(|| {
+            if ca_state == Some(false) {
+                "Run `leamp ca repair`".into()
+            } else {
+                "Run `leamp ca install`".into()
+            }
+        }),
     });
     let expected_address =
         selected_gateway.map_or(Ipv4Addr::LOCALHOST, |endpoint| endpoint.bind_address);
@@ -3322,6 +3340,33 @@ mod tests {
     fn gateway_routes(paths: &Paths) -> Vec<GatewayRoute> {
         serde_json::from_slice(&fs::read(paths.runtime.join("gateway-routes.json")).unwrap())
             .unwrap()
+    }
+
+    #[test]
+    fn ca_status_exposes_incomplete_material_as_invalid() {
+        let base = std::env::temp_dir().join(format!("leamp-ca-status-{}", uuid::Uuid::new_v4()));
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        paths.create().unwrap();
+        let missing = ca_status(&paths).unwrap();
+        assert!(!missing.exists && missing.valid.is_none());
+        let ca = CaPaths::new(&paths);
+        ca.ensure_ca().unwrap();
+        std::fs::remove_file(&ca.key).unwrap();
+        let partial = ca_status(&paths).unwrap();
+        assert!(!partial.exists);
+        assert_eq!(partial.valid, Some(false));
+        let invalid = {
+            std::fs::write(&ca.key, b"not a key").unwrap();
+            ca_status(&paths).unwrap()
+        };
+        assert!(invalid.exists);
+        assert_eq!(invalid.valid, Some(false));
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

@@ -111,11 +111,15 @@ impl Services<'_> {
     }
 
     pub(super) fn wait_database_admin(&self, engine: Database) -> Result<()> {
-        for _ in 0..100 {
+        let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+        loop {
             if self.database_admin_ready(engine)? {
                 return Ok(());
             }
-            thread::sleep(Duration::from_millis(100));
+            if Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(SERVICE_READY_POLL);
         }
         Err(LeampError::Service(
             "database administrator authentication did not become ready".into(),

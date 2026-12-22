@@ -4,6 +4,33 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-22
+
+### Added
+
+- `leamp ca repair` archives broken certificate material, revokes trust when
+  the current certificate can be verified, generates a new CA and installs
+  its trust. Certificate status now distinguishes absent, valid and
+  incomplete/invalid material.
+
+### Fixed
+
+- Setup completion uses an explicit state marker validated against the
+  global configuration and CA material. Partial setup failures are no longer
+  reported as complete, while existing installations migrate automatically.
+- The desktop clears project details, environment, database panels and
+  destructive confirmations when a selected project disappears or is replaced
+  with the same name.
+- Failed CA and shell integration commands refresh derived status, and stale
+  asynchronous replies are retried after mutations finish.
+- MCP tools reject wrong argument types before side effects, including
+  destructive boolean flags, optional strings and integer limits.
+- Legacy CA migration is serialized across processes. Database administrator
+  readiness uses the same 30-second budget as TCP, socket and PostgreSQL
+  readiness waits.
+- Mutating desktop controls are disabled while an externally observed
+  shutdown is in progress.
+
 ## [0.2.2] - 2026-12-22
 
 ### Fixed
