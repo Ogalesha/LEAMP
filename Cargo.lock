@@ -2092,6 +2092,119 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 
 [[package]]
+name = "leamp-cli"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "leamp-core",
+ "libc",
+ "mimalloc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "leamp-core"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "libc",
+ "rcgen",
+ "ring",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tokio",
+ "toml",
+ "uuid",
+ "windows-sys 0.61.2",
+ "x509-parser",
+]
+
+[[package]]
+name = "leamp-daemon"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "flate2",
+ "leamp-core",
+ "libc",
+ "mimalloc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "windows-sys 0.61.2",
+ "zstd",
+]
+
+[[package]]
+name = "leamp-gateway"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "clap",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "leamp-core",
+ "libc",
+ "mimalloc",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "leamp-gui"
+version = "0.2.0"
+dependencies = [
+ "eframe",
+ "image",
+ "leamp-core",
+ "mimalloc",
+ "serde_json",
+ "skrifa",
+ "tokio",
+ "tray-icon",
+ "zbus",
+]
+
+[[package]]
+name = "leamp-helper"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "leamp-core",
+ "mimalloc",
+ "pem",
+ "serde",
+ "serde_json",
+ "x509-parser",
+]
+
+[[package]]
+name = "leamp-mcp"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "leamp-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2174,119 +2287,6 @@ name = "litrs"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "11d3d7f243d5c5a8b9bb5d6dd2b1602c0cb0b9db1621bafc7ed66e35ff9fe092"
-
-[[package]]
-name = "leamp-cli"
-version = "0.1.11"
-dependencies = [
- "anyhow",
- "clap",
- "libc",
- "leamp-core",
- "mimalloc",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "leamp-core"
-version = "0.1.11"
-dependencies = [
- "chrono",
- "libc",
- "rcgen",
- "ring",
- "serde",
- "serde_json",
- "thiserror 2.0.20",
- "tokio",
- "toml",
- "uuid",
- "windows-sys 0.61.2",
- "x509-parser",
-]
-
-[[package]]
-name = "leamp-daemon"
-version = "0.1.11"
-dependencies = [
- "anyhow",
- "chrono",
- "flate2",
- "libc",
- "leamp-core",
- "mimalloc",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "windows-sys 0.61.2",
- "zstd",
-]
-
-[[package]]
-name = "leamp-gateway"
-version = "0.1.11"
-dependencies = [
- "anyhow",
- "bytes",
- "clap",
- "http-body-util",
- "hyper",
- "hyper-util",
- "libc",
- "leamp-core",
- "mimalloc",
- "rustls",
- "rustls-pemfile",
- "serde_json",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "leamp-gui"
-version = "0.1.11"
-dependencies = [
- "eframe",
- "image",
- "leamp-core",
- "mimalloc",
- "serde_json",
- "skrifa",
- "tokio",
- "tray-icon",
- "zbus",
-]
-
-[[package]]
-name = "leamp-helper"
-version = "0.1.11"
-dependencies = [
- "anyhow",
- "leamp-core",
- "mimalloc",
- "pem",
- "serde",
- "serde_json",
- "x509-parser",
-]
-
-[[package]]
-name = "leamp-mcp"
-version = "0.1.11"
-dependencies = [
- "anyhow",
- "leamp-core",
- "serde",
- "serde_json",
- "tokio",
-]
 
 [[package]]
 name = "lock_api"

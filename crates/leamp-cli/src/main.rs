@@ -1,13 +1,13 @@
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use leamp_core::{
-    Cache, DaemonPhase, Database, ExecutionSpec, NewProject, Paths, Profile, Project, Request,
-    Response, ShellIntegrationStatus, SupervisorConfig, WebServer,
+    Cache, DaemonPhase, Database, ExecutionSpec, NewProject, Paths, Profile, Request, Response,
+    ShellIntegrationStatus, SupervisorConfig, SupervisorUpdate, UpdateOptions, WebServer,
     certificate::CaPaths,
     copy,
     database::{CompressionFormat, DatabaseOperationResult, DatabaseSnapshot, SnapshotSelector},
     hosts::{HostsSync, HostsSyncLock},
-    send_request,
+    send_request, update_input,
 };
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
@@ -467,86 +467,6 @@ enum ProjectCommand {
     Remove { name: String },
 }
 
-#[derive(Clone, Debug, Default)]
-enum SupervisorUpdate {
-    #[default]
-    Keep,
-    Enable,
-    Disable,
-    Command(Vec<String>),
-}
-
-#[derive(Default)]
-struct UpdateOptions {
-    document_root: Option<PathBuf>,
-    profile: Option<Profile>,
-    web_server: Option<WebServer>,
-    php: Option<String>,
-    node: Option<String>,
-    database: Option<Database>,
-    cache: Option<Cache>,
-    composer: Option<String>,
-    supervisor: SupervisorUpdate,
-    cron: Option<Vec<leamp_core::CronEntry>>,
-    cron_preset: bool,
-    clear_cron: bool,
-    mail: Option<bool>,
-    autostart: Option<bool>,
-}
-
-/// Merges the flags supplied to `project update` with the existing project.
-///
-/// `Project::from_update` receives a complete input so unset flags keep their
-/// current values instead of falling back to global defaults.
-fn update_input(existing: &Project, options: UpdateOptions) -> NewProject {
-    let supervisor = match options.supervisor {
-        SupervisorUpdate::Keep => existing.supervisor.clone(),
-        SupervisorUpdate::Enable => SupervisorConfig {
-            enabled: true,
-            command: existing.supervisor.command.clone(),
-        },
-        SupervisorUpdate::Disable => SupervisorConfig {
-            enabled: false,
-            command: Vec::new(),
-        },
-        SupervisorUpdate::Command(command) => SupervisorConfig {
-            enabled: true,
-            command,
-        },
-    };
-    let cron = options.cron.unwrap_or_else(|| {
-        existing
-            .cron
-            .iter()
-            .filter(|entry| entry.enabled)
-            .cloned()
-            .collect()
-    });
-    NewProject {
-        path: existing.path.clone(),
-        name: Some(existing.name.clone()),
-        hostname: Some(existing.hostname.clone()),
-        web_port: existing.web_port,
-        database_port: existing.database_port,
-        document_root: options
-            .document_root
-            .or_else(|| Some(existing.document_root.clone())),
-        profile: options.profile.or(Some(existing.profile)),
-        web_server: options.web_server.or(Some(existing.web_server)),
-        php: options.php.or_else(|| Some(existing.php.clone())),
-        composer: options.composer.or_else(|| Some(existing.composer.clone())),
-        node: options.node.or_else(|| Some(existing.node.clone())),
-        database: options.database.or(Some(existing.database)),
-        cache: options.cache.or(Some(existing.cache)),
-        supervisor,
-        cron,
-        cron_preset: options.cron_preset,
-        clear_cron: options.clear_cron,
-        mail: options.mail.unwrap_or(existing.mail),
-        autostart: options.autostart.unwrap_or(existing.autostart),
-    }
-}
-
 async fn project_status(paths: &Paths, name: &str) -> Result<leamp_core::ProjectStatus> {
     let response = send_request(
         paths,
@@ -910,7 +830,7 @@ async fn main() -> Result<()> {
                 };
                 Request::ProjectUpdateIfCurrent {
                     name,
-                    input: update_input(&existing.project, options),
+                    input: update_input(&existing.project, options)?,
                     expected: Box::new(existing.project),
                 }
             }
@@ -2678,6 +2598,7 @@ async fn sync_hosts(paths: &Paths) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use leamp_core::Project;
 
     #[test]
     fn human_size_uses_binary_units() {
@@ -2819,7 +2740,8 @@ mod tests {
                 php: Some("8.3".into()),
                 ..Default::default()
             },
-        );
+        )
+        .unwrap();
         let updated =
             Project::from_update(&existing, input, &leamp_core::GlobalConfig::default()).unwrap();
         assert_eq!(updated.id, existing.id);
@@ -2863,7 +2785,8 @@ mod tests {
                 autostart: Some(false),
                 ..Default::default()
             },
-        );
+        )
+        .unwrap();
         let updated =
             Project::from_update(&existing, input, &leamp_core::GlobalConfig::default()).unwrap();
         assert!(!updated.supervisor.enabled);
@@ -2883,7 +2806,8 @@ mod tests {
                 supervisor: SupervisorUpdate::Enable,
                 ..Default::default()
             },
-        );
+        )
+        .unwrap();
         let updated =
             Project::from_update(&existing, input, &leamp_core::GlobalConfig::default()).unwrap();
         assert!(updated.supervisor.enabled);

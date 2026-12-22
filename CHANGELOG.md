@@ -4,6 +4,35 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- MCP tools for initial or repair setup (`leamp_setup`), read-only global
+  settings (`leamp_settings`), project editing (`leamp_project_update`), and
+  shell integration status, install and guarded removal
+  (`leamp_shell_integration_status`, `leamp_shell_integration_install`,
+  `leamp_shell_integration_remove`). The catalogue now exposes 32 tools
+  covering every functional desktop action.
+- Offline `leamp_status` results include `setup_complete` and the next step.
+- Shared project update merge logic in `leamp-core`, used by both the CLI and
+  MCP, preserving omitted fields and explicit `false` values, database port
+  rules, worker preset migration and custom worker commands, and cron
+  replacement, preset and clear semantics.
+
+### Changed
+
+- `leamp_project_add` accepts a `profile`, expands a leading `~/` in the
+  project path, and validates `supervisor_args` against
+  `supervisor_command`.
+- `leamp_daemon_start` waits for readiness with a 30-second silence timeout;
+  a restoring daemon that keeps answering status extends the wait.
+- `leamp_daemon_shutdown`, `leamp_project_remove` and
+  `leamp_shell_integration_remove` now require `"confirm": true`, ending
+  unconfirmed destructive MCP calls.
+- README documents the full MCP tool set and the actions that remain
+  desktop-only.
+
 ## [0.1.11] - 2026-12-22
 
 ### Fixed

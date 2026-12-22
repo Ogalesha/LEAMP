@@ -525,14 +525,48 @@ leamp shutdown
 
 The package installs `leamp-mcp`, a Model Context Protocol server that
 exposes the LEAMP daemon over stdio. Point any MCP-capable client at the
-binary to let an assistant create a project, start it, run `composer`,
+binary to let an assistant create projects, start them, run `composer`,
 framework commands or tests inside the project runtime, read logs and open
-the environment values. The tool set covers status and diagnostics, daemon
-start/stop, project add/remove/start/stop/restart, `@php`/`@composer`/`@node`/
-`@npm`/`@npx` command execution, environment, runtime list, certificate
-status/installation, hosts synchronization, login autostart, and database
-snapshots, restore, export and import. Destructive database tools require an
-explicit `"confirm": true`.
+the environment values. Every functional desktop action is available through
+one of its 32 tools:
+
+- Status, diagnostics and settings: `leamp_status`, `leamp_doctor`,
+  `leamp_runtime_list`, `leamp_settings`.
+- Setup and daemon lifecycle: `leamp_setup`, `leamp_daemon_start`,
+  `leamp_daemon_shutdown`.
+- Projects: `leamp_projects_list`, `leamp_project_info`,
+  `leamp_project_add`, `leamp_project_update`, `leamp_project_remove`,
+  `leamp_project_start`, `leamp_project_stop`, `leamp_project_restart`,
+  `leamp_project_environment`, `leamp_project_exec`.
+- Certificates, domains and login autostart: `leamp_ca_status`,
+  `leamp_ca_install`, `leamp_hosts_sync`, `leamp_login_autostart`.
+- Shell integration: `leamp_shell_integration_status`,
+  `leamp_shell_integration_install`, `leamp_shell_integration_remove`.
+- Databases: `leamp_database_snapshots`, `leamp_database_snapshot_create`,
+  `leamp_database_snapshot_restore`, `leamp_database_snapshot_delete`,
+  `leamp_database_snapshot_cleanup`, `leamp_database_export`,
+  `leamp_database_import`.
+- Logs: `leamp_logs`.
+
+`leamp_status` still reports `setup_complete` and the next step when the
+daemon is offline, so an assistant can set up LEAMP before starting it.
+`leamp_settings` reads the global configuration without creating or changing
+`config.toml`. `leamp_project_add` accepts `profile`, expands a leading `~/`
+in the project path, and validates `supervisor_args`; `leamp_project_update`
+keeps omitted fields, applies explicit `false` values, preserves the project
+identity, ports and environment, migrates a profile worker preset when the
+profile changes, preserves custom workers, and handles cron replacement,
+presets and clearing. `leamp_daemon_start` waits until the daemon is ready
+and fails only after 30 seconds without a daemon reply; a restoring daemon
+that keeps answering keeps the wait alive. `leamp_daemon_shutdown`,
+`leamp_project_remove`, `leamp_shell_integration_remove` and destructive
+database operations require an explicit `"confirm": true`.
+
+Desktop-only actions stay in the desktop app: changing the interface
+language, system tray focus and **Quit desktop app**, copying the AI
+assistant configuration, and opening the site or Mailpit in the browser.
+Their functional data (settings, project environment and URLs) is available
+through the tools above.
 
 The desktop **Settings → AI assistants** view shows the resolved
 `leamp-mcp` path and copies the configuration below. The

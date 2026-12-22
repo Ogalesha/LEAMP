@@ -5,11 +5,11 @@
 //! helper, mirroring what the desktop application and the `leamp` CLI do.
 
 use leamp_core::{
-    Cache, Database, ExecutionSpec, NewProject, Paths, Request, Response, SupervisorConfig,
-    WebServer, copy,
+    Cache, Database, ExecutionSpec, GlobalConfig, NewProject, Paths, Profile, Request, Response,
+    ShellIntegrationStatus, SupervisorConfig, SupervisorUpdate, UpdateOptions, WebServer, copy,
     database::SnapshotSelector,
     hosts::{HostsSync, HostsSyncLock},
-    parse_cron_line, send_request, validate_php_version,
+    parse_cron_line, send_request, update_input, validate_php_version,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -25,8 +25,12 @@ const DAEMON_TIMEOUT: Duration = Duration::from_secs(120);
 /// Reply budget for dumps, restores, exports, and imports. Large databases
 /// can legitimately take hours; the daemon enforces its own engine timeout.
 const DAEMON_DATABASE_TIMEOUT: Duration = Duration::from_hours(6);
-/// How long `leamp_daemon_start` waits for project restoration.
-const STARTUP_READY_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long daemon startup waits without any status reply before failing.
+/// A daemon that answers `ready = false` is still restoring and keeps this
+/// deadline moving.
+const STARTUP_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Default wall-clock limit for CLI-backed maintenance actions.
+const ACTION_TIMEOUT: Duration = Duration::from_secs(300);
 /// Default wall-clock limit for `leamp_project_exec`.
 const EXEC_TIMEOUT_DEFAULT: u64 = 300;
 /// Hard cap for the `timeout_seconds` argument of `leamp_project_exec`.
@@ -50,18 +54,45 @@ pub(crate) fn definitions() -> Value {
     json!([
         {
             "name": "leamp_status",
-            "description": "Show LEAMP, HTTPS gateway and project status.",
+            "description": "Show LEAMP, HTTPS gateway and project status. When LEAMP is offline, reports setup_complete and the next step.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "leamp_setup",
+            "description": "Create or repair LEAMP directories, configuration, certificate, service units and shell integration. Domain sync and path registration may ask for administrator approval.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "shell_integration": {
+                        "type": "boolean",
+                        "description": "Install or repair shell integration. Default: true",
+                    },
+                },
+            },
+        },
+        {
+            "name": "leamp_settings",
+            "description": "Read the global LEAMP settings without creating or changing config.toml. Reports defaults when the file is absent and fails when an existing file is invalid.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
             "name": "leamp_daemon_start",
-            "description": "Start or restart LEAMP and wait until it is ready.",
+            "description": "Start or restart LEAMP and wait until it is ready. Fails after 30 seconds without a daemon reply; a restoring daemon that keeps answering status keeps the wait alive.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
             "name": "leamp_daemon_shutdown",
-            "description": "Stop LEAMP and its services.",
-            "inputSchema": { "type": "object", "properties": {} },
+            "description": "Stop LEAMP and all running projects. Requires confirm: true because every managed service stops.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true to acknowledge that LEAMP and all projects stop",
+                    },
+                },
+                "required": ["confirm"],
+            },
         },
         {
             "name": "leamp_doctor",
@@ -95,7 +126,7 @@ pub(crate) fn definitions() -> Value {
                 "properties": {
                     "path": {
                         "type": "string",
-                        "description": "Absolute project folder path",
+                        "description": "Absolute project folder path; a leading ~/ expands to your home folder",
                     },
                     "name": {
                         "type": "string",
@@ -120,6 +151,11 @@ pub(crate) fn definitions() -> Value {
                     "document_root": {
                         "type": "string",
                         "description": "Document root relative to the project. Auto-detected if omitted",
+                    },
+                    "profile": {
+                        "type": "string",
+                        "enum": ["genericphp", "laravel", "symfony", "drupal", "wordpress", "processwire"],
+                        "description": "Application profile. Auto-detected if omitted",
                     },
                     "web": {
                         "type": "string",
@@ -163,7 +199,7 @@ pub(crate) fn definitions() -> Value {
                     "supervisor_args": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Extra literal arguments for supervisor_command",
+                        "description": "Extra literal arguments for supervisor_command; requires supervisor_command",
                     },
                     "cron": {
                         "type": "array",
@@ -192,7 +228,7 @@ pub(crate) fn definitions() -> Value {
         },
         {
             "name": "leamp_project_remove",
-            "description": "Stop and remove a project from LEAMP, then sync domains. Keep source files and databases.",
+            "description": "Stop and remove a project from LEAMP, then sync domains. Keep source files and databases. Requires confirm: true.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -200,6 +236,99 @@ pub(crate) fn definitions() -> Value {
                     "sync_hosts": {
                         "type": "boolean",
                         "description": "Sync domains after removal. Default: true",
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true to acknowledge removing the project configuration",
+                    },
+                },
+                "required": ["name", "confirm"],
+            },
+        },
+        {
+            "name": "leamp_project_update",
+            "description": "Change a project's editable settings. Omitted fields keep their current values, and the project identity, ports and environment are preserved. Database ports follow the selected engine, profile worker presets migrate when the profile changes, custom workers are preserved, and clearing cron removes disabled entries too. Requires at least one change.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": name_property,
+                    "document_root": {
+                        "type": "string",
+                        "description": "New document root relative to the project",
+                    },
+                    "profile": {
+                        "type": "string",
+                        "enum": ["genericphp", "laravel", "symfony", "drupal", "wordpress", "processwire"],
+                        "description": "Application profile",
+                    },
+                    "web": {
+                        "type": "string",
+                        "enum": ["nginx", "apache"],
+                        "description": "Web server",
+                    },
+                    "php": {
+                        "type": "string",
+                        "enum": ["8.0", "8.1", "8.2", "8.3", "8.4", "8.5"],
+                        "description": "PHP version for CLI and FPM",
+                    },
+                    "node": {
+                        "type": "string",
+                        "enum": ["20", "22", "24"],
+                        "description": "Node.js major version for project commands",
+                    },
+                    "composer": {
+                        "type": "string",
+                        "enum": ["2"],
+                        "description": "Composer major version",
+                    },
+                    "database": {
+                        "type": "string",
+                        "enum": ["none", "mariadb", "mysql", "postgres", "sqlite"],
+                        "description": "Database engine",
+                    },
+                    "cache": {
+                        "type": "string",
+                        "enum": ["none", "redis"],
+                        "description": "Cache service",
+                    },
+                    "supervisor": {
+                        "type": "boolean",
+                        "description": "true enables the profile worker preset; false disables the worker. Omit to keep the current worker",
+                    },
+                    "supervisor_command": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Replacement worker executable and literal arguments; implies enabling the worker",
+                    },
+                    "supervisor_args": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Extra literal arguments for supervisor_command; requires supervisor_command",
+                    },
+                    "cron": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Replace enabled scheduled tasks with these lines; omitted keeps the current enabled tasks",
+                    },
+                    "cron_preset": {
+                        "type": "boolean",
+                        "description": "Use the profile preset when cron is omitted or empty"
+                    },
+                    "clear_cron": {
+                        "type": "boolean",
+                        "description": "Remove every scheduled task, including disabled ones"
+                    },
+                    "mail": {
+                        "type": "boolean",
+                        "description": "Capture test email with Mailpit"
+                    },
+                    "autostart": {
+                        "type": "boolean",
+                        "description": "Start the project when LEAMP starts"
+                    },
+                    "sync_hosts": {
+                        "type": "boolean",
+                        "description": "Sync domains after saving. Default: true"
                     },
                 },
                 "required": ["name"],
@@ -288,6 +417,30 @@ pub(crate) fn definitions() -> Value {
                     },
                 },
                 "required": ["enable"],
+            },
+        },
+        {
+            "name": "leamp_shell_integration_status",
+            "description": "Report whether the project tool shims and the shell startup file or user PATH entry are configured.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "leamp_shell_integration_install",
+            "description": "Install or repair the LEAMP tool shims and the managed shell startup file or user PATH entry.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "leamp_shell_integration_remove",
+            "description": "Remove the LEAMP tool shims and the managed shell startup file or user PATH entry. Requires confirm: true.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true to acknowledge removing shell integration",
+                    },
+                },
+                "required": ["confirm"],
             },
         },
         {
@@ -445,13 +598,16 @@ pub(crate) fn definitions() -> Value {
 pub(crate) async fn call(name: &str, arguments: &Value) -> Result<String, String> {
     match name {
         "leamp_status" => status().await,
+        "leamp_setup" => setup(arguments).await,
+        "leamp_settings" => settings(),
         "leamp_daemon_start" => daemon_start().await,
-        "leamp_daemon_shutdown" => daemon_shutdown().await,
+        "leamp_daemon_shutdown" => daemon_shutdown(arguments).await,
         "leamp_doctor" => doctor().await,
         "leamp_runtime_list" => runtime_list().await,
         "leamp_projects_list" => projects_list().await,
         "leamp_project_info" => project_info(arguments).await,
         "leamp_project_add" => project_add(arguments).await,
+        "leamp_project_update" => project_update(arguments).await,
         "leamp_project_remove" => project_remove(arguments).await,
         "leamp_project_start" => project_action(arguments, "start").await,
         "leamp_project_stop" => project_action(arguments, "stop").await,
@@ -462,6 +618,9 @@ pub(crate) async fn call(name: &str, arguments: &Value) -> Result<String, String
         "leamp_ca_install" => ca_install().await,
         "leamp_hosts_sync" => hosts_sync().await,
         "leamp_login_autostart" => login_autostart(arguments).await,
+        "leamp_shell_integration_status" => shell_integration_status().await,
+        "leamp_shell_integration_install" => shell_integration_install().await,
+        "leamp_shell_integration_remove" => shell_integration_remove(arguments).await,
         "leamp_database_snapshots" => database_snapshots(arguments).await,
         "leamp_database_snapshot_create" => database_snapshot_create(arguments).await,
         "leamp_database_snapshot_restore" => database_snapshot_restore(arguments).await,
@@ -518,10 +677,17 @@ async fn status() -> Result<String, String> {
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
             ) =>
         {
+            let setup_complete = setup_complete(&paths);
+            let hint = if setup_complete {
+                "Call leamp_daemon_start to start LEAMP."
+            } else {
+                "Call leamp_setup to set up LEAMP, then call leamp_daemon_start."
+            };
             render(&json!({
                 "daemon_running": false,
+                "setup_complete": setup_complete,
                 "error": error.to_string(),
-                "hint": "Call leamp_daemon_start to start LEAMP.",
+                "hint": hint,
             }))
         }
         Ok(Err(error)) => Err(format!(
@@ -535,35 +701,147 @@ async fn status() -> Result<String, String> {
     }
 }
 
-/// Starts the user daemon and waits until restoration finished.
-async fn daemon_start() -> Result<String, String> {
-    run_cli(&["start"]).await?;
-    let paths = paths()?;
-    let mut last = String::new();
-    let deadline = tokio::time::Instant::now() + STARTUP_READY_TIMEOUT;
-    loop {
-        match converse(&paths, Request::Status).await {
-            Ok(Response::Status(status)) if status.ready => return render(&status),
-            Ok(Response::Status(_)) => {
-                "LEAMP is still restoring projects".clone_into(&mut last);
-            }
-            Ok(_) => last = unexpected(),
-            Err(reason) => last = reason,
-        }
-        if tokio::time::Instant::now() >= deadline {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    Err(format!("LEAMP did not become ready after startup: {last}"))
+/// Whether setup created the global configuration file.
+fn setup_complete(paths: &Paths) -> bool {
+    paths.config.join("config.toml").is_file()
 }
 
-/// Stops the daemon and every managed service.
-async fn daemon_shutdown() -> Result<String, String> {
+/// Runs the setup workflow and captures its output.
+async fn setup(arguments: &Value) -> Result<String, String> {
+    let shell_integration = optional_bool_strict(arguments, "shell_integration")?.unwrap_or(true);
+    let output = if shell_integration {
+        run_cli_output(&["setup"], ACTION_TIMEOUT).await?
+    } else {
+        run_cli_output(&["setup", "--no-shell-integration"], ACTION_TIMEOUT).await?
+    };
+    render(&json!({
+        "setup_complete": true,
+        "shell_integration_requested": shell_integration,
+        "stdout": output.stdout,
+        "stderr": output.stderr,
+    }))
+}
+
+/// Reads global settings without creating or modifying `config.toml`.
+fn settings() -> Result<String, String> {
+    let paths = paths()?;
+    settings_for(&paths)
+}
+
+fn settings_for(paths: &Paths) -> Result<String, String> {
+    let file = paths.config.join("config.toml");
+    let loaded = GlobalConfig::load(paths).map_err(|error| {
+        format!(
+            "cannot read LEAMP settings from {}: {error}",
+            file.display()
+        )
+    })?;
+    let configured = loaded.is_some();
+    let settings = loaded.unwrap_or_default();
+    render(&json!({
+        "config_file": file,
+        "configured": configured,
+        "settings": settings,
+    }))
+}
+
+/// Starts the user daemon and waits until restoration finished.
+async fn daemon_start() -> Result<String, String> {
+    let paths = paths()?;
+    let binary = cli_binary()?;
+    let mut command = Command::new(binary);
+    command.arg("start");
+    let cli = leamp_core::process::output(&mut command, OUTPUT_CAP);
+    tokio::pin!(cli);
+    let mut deadline = tokio::time::Instant::now() + STARTUP_SILENCE_TIMEOUT;
+    loop {
+        tokio::select! {
+            result = &mut cli => {
+                let output = result.map_err(|error| error.to_string())?;
+                finish_cli_output(&["start"], &output)?;
+                break;
+            }
+            () = tokio::time::sleep(Duration::from_millis(250)) => {}
+        }
+        let last = match tokio::time::timeout(
+            Duration::from_secs(2),
+            send_request(&paths, Request::Status),
+        )
+        .await
+        {
+            Ok(Ok(Response::Status(status))) if status.ready => {
+                if let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(5), &mut cli).await
+                {
+                    finish_cli_output(&["start"], &output)?;
+                }
+                return render(&status);
+            }
+            Ok(Ok(Response::Status(_))) => {
+                note_daemon_reply(&mut deadline);
+                "LEAMP is still restoring projects".to_owned()
+            }
+            Ok(Ok(_)) => unexpected(),
+            Ok(Err(error)) => {
+                format!("Can't reach LEAMP ({error}). Check leamp_status before restarting.")
+            }
+            Err(_) => "LEAMP did not answer the status probe".to_owned(),
+        };
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "LEAMP did not become ready after startup: {last}. Check leamp_status before retrying."
+            ));
+        }
+    }
+    match converse(&paths, Request::Status).await? {
+        Response::Status(status) => render(&status),
+        _ => Err(unexpected()),
+    }
+}
+
+/// Extends the startup silence budget after the daemon answers a status probe.
+fn note_daemon_reply(deadline: &mut tokio::time::Instant) {
+    *deadline = tokio::time::Instant::now() + STARTUP_SILENCE_TIMEOUT;
+}
+
+/// Stops the daemon and every managed service after explicit confirmation.
+async fn daemon_shutdown(arguments: &Value) -> Result<String, String> {
+    require_confirm(arguments)?;
     match daemon(Request::Shutdown).await? {
         Response::Message(message) => Ok(message),
         _ => Err(unexpected()),
     }
+}
+
+/// Reports shell integration state from the CLI JSON contract.
+async fn shell_integration_status() -> Result<String, String> {
+    let output = run_cli_output(&["integration", "status", "--json"], ACTION_TIMEOUT).await?;
+    let status = parse_shell_integration_status(&output.stdout)?;
+    render(&status)
+}
+
+/// Installs shell integration and returns its captured output.
+async fn shell_integration_install() -> Result<String, String> {
+    let output = run_cli_output(&["integration", "install"], ACTION_TIMEOUT).await?;
+    render_cli_output(&output)
+}
+
+/// Removes shell integration after explicit confirmation.
+async fn shell_integration_remove(arguments: &Value) -> Result<String, String> {
+    require_confirm(arguments)?;
+    let output = run_cli_output(&["integration", "remove"], ACTION_TIMEOUT).await?;
+    render_cli_output(&output)
+}
+
+fn parse_shell_integration_status(text: &str) -> Result<ShellIntegrationStatus, String> {
+    serde_json::from_str(text)
+        .map_err(|error| format!("unexpected shell integration status output: {error}"))
+}
+
+fn render_cli_output(output: &CliOutput) -> Result<String, String> {
+    render(&json!({
+        "stdout": output.stdout,
+        "stderr": output.stderr,
+    }))
 }
 
 /// Runs environment diagnostics.
@@ -601,59 +879,23 @@ async fn project_info(arguments: &Value) -> Result<String, String> {
 
 /// Validates, creates, and optionally synchronizes hosts for one project.
 async fn project_add(arguments: &Value) -> Result<String, String> {
-    let path = PathBuf::from(required_string(arguments, "path")?);
+    let path = expand_home_path(&required_string(arguments, "path")?)?;
     let name = optional_string(arguments, "name");
     let hostname = optional_string(arguments, "hostname");
     let document_root = optional_string(arguments, "document_root").map(PathBuf::from);
-    let web_server = match optional_string(arguments, "web").as_deref() {
-        None => None,
-        Some("nginx") => Some(WebServer::Nginx),
-        Some("apache") => Some(WebServer::Apache),
-        Some(other) => {
-            return Err(format!(
-                "`web` must be \"nginx\" or \"apache\", got \"{other}\""
-            ));
-        }
-    };
-    let php = match optional_string(arguments, "php") {
-        None => None,
-        Some(version) => {
-            validate_php_version(&version).map_err(|error| error.to_string())?;
-            Some(version)
-        }
-    };
-    let node = match optional_string(arguments, "node").as_deref() {
-        None => None,
-        Some(version @ ("20" | "22" | "24")) => Some(version.to_owned()),
-        Some(other) => {
-            return Err(format!(
-                "`node` must be \"20\", \"22\" or \"24\", got \"{other}\""
-            ));
-        }
-    };
-    let composer = match optional_string(arguments, "composer").as_deref() {
-        None => None,
-        Some("2") => Some("2".to_owned()),
-        Some(other) => return Err(format!("`composer` must be \"2\", got \"{other}\"")),
-    };
-    let database = match optional_string(arguments, "database").as_deref() {
-        None => None,
-        Some("none") => Some(Database::None),
-        Some("mariadb") => Some(Database::Mariadb),
-        Some("mysql") => Some(Database::Mysql),
-        Some("postgres") => Some(Database::Postgres),
-        Some("sqlite") => Some(Database::Sqlite),
-        Some(other) => return Err(format!("unknown database engine \"{other}\"")),
-    };
-    let cache = match optional_string(arguments, "cache").as_deref() {
-        None => None,
-        Some("none") => Some(Cache::None),
-        Some("redis") => Some(Cache::Redis),
-        Some(other) => return Err(format!("unknown cache engine \"{other}\"")),
-    };
-    let supervisor_command = string_array(arguments, "supervisor_command")?;
-    let mut command = supervisor_command;
-    command.extend(string_array(arguments, "supervisor_args")?);
+    let profile = optional_parsed(arguments, "profile", parse_profile)?;
+    let web_server = optional_parsed(arguments, "web", parse_web_server)?;
+    let php = optional_parsed(arguments, "php", parse_php)?;
+    let node = optional_parsed(arguments, "node", parse_node)?;
+    let composer = optional_parsed(arguments, "composer", parse_composer)?;
+    let database = optional_parsed(arguments, "database", parse_database)?;
+    let cache = optional_parsed(arguments, "cache", parse_cache)?;
+    let mut command = string_array(arguments, "supervisor_command")?;
+    let supervisor_args = string_array(arguments, "supervisor_args")?;
+    if !supervisor_args.is_empty() && command.is_empty() {
+        return Err("`supervisor_args` requires `supervisor_command`".to_owned());
+    }
+    command.extend(supervisor_args);
     let supervisor_enabled = optional_bool(arguments, "supervisor", false) || !command.is_empty();
     let mut cron = Vec::new();
     for line in string_array(arguments, "cron")? {
@@ -666,7 +908,7 @@ async fn project_add(arguments: &Value) -> Result<String, String> {
         name,
         hostname,
         document_root,
-        profile: None,
+        profile,
         web_server,
         php,
         composer,
@@ -697,8 +939,38 @@ async fn project_add(arguments: &Value) -> Result<String, String> {
     render(&output)
 }
 
+/// Updates editable project settings against a fresh snapshot.
+async fn project_update(arguments: &Value) -> Result<String, String> {
+    let name = required_string(arguments, "name")?;
+    let options = parse_update_options(arguments)?;
+    if options.is_empty() {
+        return Err("no project settings were supplied to update".to_owned());
+    }
+    let sync_hosts = optional_bool_strict(arguments, "sync_hosts")?.unwrap_or(true);
+    let Response::Project(existing) = daemon(Request::ProjectGet { name: name.clone() }).await?
+    else {
+        return Err(unexpected());
+    };
+    let input = update_input(&existing.project, options).map_err(|error| error.to_string())?;
+    let Response::Project(updated) = daemon(Request::ProjectUpdateIfCurrent {
+        name,
+        input,
+        expected: Box::new(existing.project),
+    })
+    .await?
+    else {
+        return Err(unexpected());
+    };
+    let mut output = json!({ "project": updated });
+    if sync_hosts {
+        append_hosts_outcome(&mut output).await;
+    }
+    render(&output)
+}
+
 /// Removes a project and optionally synchronizes hosts.
 async fn project_remove(arguments: &Value) -> Result<String, String> {
+    require_confirm(arguments)?;
     let name = required_string(arguments, "name")?;
     let Response::Message(message) = daemon(Request::ProjectRemove { name }).await? else {
         return Err(unexpected());
@@ -940,13 +1212,177 @@ async fn database_daemon(request: Request) -> Result<Response, String> {
     Ok(response)
 }
 
-/// Rejects destructive calls without an explicit acknowledgement.
+/// Rejects destructive or disruptive calls without an explicit acknowledgement.
 fn require_confirm(arguments: &Value) -> Result<(), String> {
     if arguments.get("confirm").and_then(Value::as_bool) == Some(true) {
         Ok(())
     } else {
-        Err("This operation replaces or deletes data. Review the target, then pass \"confirm\": true.".to_owned())
+        Err("This operation changes or removes LEAMP data or configuration. Review the target, then pass \"confirm\": true.".to_owned())
     }
+}
+
+/// Expands a leading `~/` in a project path using the current home folder.
+fn expand_home_path(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("`path` must not be empty".to_owned());
+    }
+    if let Some(relative) = trimmed.strip_prefix("~/") {
+        let home = std::env::var_os("HOME")
+            .ok_or_else(|| "cannot expand `~/` because HOME is not set".to_owned())?;
+        return Ok(PathBuf::from(home).join(relative));
+    }
+    Ok(PathBuf::from(trimmed))
+}
+
+/// Parses an optional string argument with a dedicated value parser.
+fn optional_parsed<T>(
+    arguments: &Value,
+    key: &str,
+    parse: fn(&str) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => parse(value).map(Some),
+        Some(_) => Err(format!("`{key}` must be a string")),
+    }
+}
+
+fn parse_profile(value: &str) -> Result<Profile, String> {
+    match value {
+        "genericphp" => Ok(Profile::GenericPhp),
+        "laravel" => Ok(Profile::Laravel),
+        "symfony" => Ok(Profile::Symfony),
+        "drupal" => Ok(Profile::Drupal),
+        "wordpress" => Ok(Profile::Wordpress),
+        "processwire" => Ok(Profile::ProcessWire),
+        other => Err(format!("unknown application profile \"{other}\"")),
+    }
+}
+
+fn parse_web_server(value: &str) -> Result<WebServer, String> {
+    match value {
+        "nginx" => Ok(WebServer::Nginx),
+        "apache" => Ok(WebServer::Apache),
+        other => Err(format!(
+            "`web` must be \"nginx\" or \"apache\", got \"{other}\""
+        )),
+    }
+}
+
+fn parse_php(value: &str) -> Result<String, String> {
+    validate_php_version(value).map_err(|error| error.to_string())?;
+    Ok(value.to_owned())
+}
+
+fn parse_node(value: &str) -> Result<String, String> {
+    match value {
+        "20" | "22" | "24" => Ok(value.to_owned()),
+        other => Err(format!(
+            "`node` must be \"20\", \"22\" or \"24\", got \"{other}\""
+        )),
+    }
+}
+
+fn parse_composer(value: &str) -> Result<String, String> {
+    match value {
+        "2" => Ok("2".to_owned()),
+        other => Err(format!("`composer` must be \"2\", got \"{other}\"")),
+    }
+}
+
+fn parse_database(value: &str) -> Result<Database, String> {
+    match value {
+        "none" => Ok(Database::None),
+        "mariadb" => Ok(Database::Mariadb),
+        "mysql" => Ok(Database::Mysql),
+        "postgres" => Ok(Database::Postgres),
+        "sqlite" => Ok(Database::Sqlite),
+        other => Err(format!("unknown database engine \"{other}\"")),
+    }
+}
+
+fn parse_cache(value: &str) -> Result<Cache, String> {
+    match value {
+        "none" => Ok(Cache::None),
+        "redis" => Ok(Cache::Redis),
+        other => Err(format!("unknown cache engine \"{other}\"")),
+    }
+}
+
+/// Parses `leamp_project_update` arguments into mergeable update options.
+fn parse_update_options(arguments: &Value) -> Result<UpdateOptions, String> {
+    let document_root = optional_string(arguments, "document_root").map(PathBuf::from);
+    let profile = optional_parsed(arguments, "profile", parse_profile)?;
+    let web_server = optional_parsed(arguments, "web", parse_web_server)?;
+    let php = optional_parsed(arguments, "php", parse_php)?;
+    let node = optional_parsed(arguments, "node", parse_node)?;
+    let composer = optional_parsed(arguments, "composer", parse_composer)?;
+    let database = optional_parsed(arguments, "database", parse_database)?;
+    let cache = optional_parsed(arguments, "cache", parse_cache)?;
+
+    let supervisor_flag = optional_bool_strict(arguments, "supervisor")?;
+    let supervisor_command = string_array(arguments, "supervisor_command")?;
+    let supervisor_args = string_array(arguments, "supervisor_args")?;
+    let command_supplied = arguments
+        .get("supervisor_command")
+        .is_some_and(|value| !value.is_null());
+    if command_supplied && supervisor_command.is_empty() {
+        return Err("`supervisor_command` must contain at least the executable".to_owned());
+    }
+    if !supervisor_args.is_empty() && supervisor_command.is_empty() {
+        return Err("`supervisor_args` requires `supervisor_command`".to_owned());
+    }
+    if supervisor_flag == Some(false) && command_supplied {
+        return Err("`supervisor_command` cannot be combined with `supervisor: false`".to_owned());
+    }
+    let supervisor = if command_supplied {
+        let mut command = supervisor_command;
+        command.extend(supervisor_args);
+        SupervisorUpdate::Command(command)
+    } else {
+        match supervisor_flag {
+            Some(true) => SupervisorUpdate::Enable,
+            Some(false) => SupervisorUpdate::Disable,
+            None => SupervisorUpdate::Keep,
+        }
+    };
+
+    let clear_cron = optional_bool_strict(arguments, "clear_cron")?.unwrap_or(false);
+    let cron_preset = optional_bool_strict(arguments, "cron_preset")?.unwrap_or(false);
+    let cron_supplied = is_supplied(arguments, "cron");
+    if clear_cron && cron_supplied {
+        return Err("`clear_cron` cannot be combined with `cron`".to_owned());
+    }
+    if clear_cron && cron_preset {
+        return Err("`clear_cron` cannot be combined with `cron_preset`".to_owned());
+    }
+    let cron = if cron_supplied {
+        let mut entries = Vec::new();
+        for line in string_array(arguments, "cron")? {
+            entries.push(parse_cron_line(&line).map_err(|error| error.to_string())?);
+        }
+        Some(entries)
+    } else {
+        None
+    };
+
+    Ok(UpdateOptions {
+        document_root,
+        profile,
+        web_server,
+        php,
+        node,
+        database,
+        cache,
+        composer,
+        supervisor,
+        cron,
+        cron_preset,
+        clear_cron,
+        mail: optional_bool_strict(arguments, "mail")?,
+        autostart: optional_bool_strict(arguments, "autostart")?,
+    })
 }
 
 /// Returns one absolute path argument.
@@ -1144,15 +1580,27 @@ async fn run_helper(operation: &str, input: Vec<u8>) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Captured standard streams from one sibling CLI action.
+struct CliOutput {
+    stdout: String,
+    stderr: String,
+}
+
+/// Resolves the sibling `leamp` executable next to the MCP binary.
+fn cli_binary() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .map_err(|error| error.to_string())
+        .map(|executable| {
+            executable.with_file_name(format!("leamp{}", std::env::consts::EXE_SUFFIX))
+        })
+}
+
 /// Runs a sibling CLI action with owned cancellation and a bounded prompt.
-async fn run_cli(arguments: &[&str]) -> Result<(), String> {
-    let binary = std::env::current_exe()
-        .map_err(|error| error.to_string())?
-        .with_file_name(format!("leamp{}", std::env::consts::EXE_SUFFIX));
-    let mut command = Command::new(binary);
+async fn run_cli_output(arguments: &[&str], budget: Duration) -> Result<CliOutput, String> {
+    let mut command = Command::new(cli_binary()?);
     command.args(arguments);
     let output = timeout(
-        Duration::from_secs(300),
+        budget,
         leamp_core::process::output(&mut command, OUTPUT_CAP),
     )
     .await
@@ -1160,9 +1608,34 @@ async fn run_cli(arguments: &[&str]) -> Result<(), String> {
         "The action timed out. Refresh the current state before retrying.".to_owned()
     })?
     .map_err(|error| error.to_string())?;
+    finish_cli_output(arguments, &output)
+}
+
+/// Checks a finished CLI action and converts its capped streams to text.
+fn finish_cli_output(
+    arguments: &[&str],
+    output: &std::process::Output,
+) -> Result<CliOutput, String> {
+    let stdout = cap_output(&output.stdout);
+    let stderr = cap_output(&output.stderr);
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        let message = stderr.trim();
+        return Err(if message.is_empty() {
+            format!(
+                "leamp {} failed with {}",
+                arguments.join(" "),
+                output.status
+            )
+        } else {
+            message.to_owned()
+        });
     }
+    Ok(CliOutput { stdout, stderr })
+}
+
+/// Runs a sibling CLI action, discarding its output on success.
+async fn run_cli(arguments: &[&str]) -> Result<(), String> {
+    run_cli_output(arguments, ACTION_TIMEOUT).await?;
     Ok(())
 }
 
@@ -1229,6 +1702,20 @@ fn optional_bool(arguments: &Value, key: &str, fallback: bool) -> bool {
         .unwrap_or(fallback)
 }
 
+/// Reads one optional boolean argument, distinguishing it from omission.
+fn optional_bool_strict(arguments: &Value, key: &str) -> Result<Option<bool>, String> {
+    match arguments.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(value)) => Ok(Some(*value)),
+        Some(_) => Err(format!("`{key}` must be a boolean")),
+    }
+}
+
+/// Whether an argument was supplied with a non-null value.
+fn is_supplied(arguments: &Value, key: &str) -> bool {
+    arguments.get(key).is_some_and(|value| !value.is_null())
+}
+
 /// Reads an optional array of strings, rejecting other shapes.
 fn string_array(arguments: &Value, key: &str) -> Result<Vec<String>, String> {
     match arguments.get(key) {
@@ -1264,11 +1751,36 @@ mod tests {
         }
     }
 
+    fn temp_path(label: &str) -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("leamp-mcp-{label}-{}-{unique}", std::process::id()))
+    }
+
+    fn temp_paths(label: &str) -> (Paths, PathBuf) {
+        let base = temp_path(label);
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        (paths, base)
+    }
+
     #[test]
     fn definitions_cover_every_documented_tool() {
         let tools = definitions();
         let tools = tools.as_array().expect("definitions is an array");
-        assert_eq!(tools.len(), 26);
+        assert_eq!(tools.len(), 32);
+        let find = |name: &str| {
+            tools
+                .iter()
+                .find(|tool| tool["name"] == name)
+                .unwrap_or_else(|| panic!("missing tool {name}"))
+        };
         for tool in tools {
             assert!(
                 tool["name"]
@@ -1282,6 +1794,57 @@ mod tests {
             );
             assert_eq!(tool["inputSchema"]["type"], "object");
         }
+        for name in [
+            "leamp_setup",
+            "leamp_settings",
+            "leamp_project_update",
+            "leamp_shell_integration_status",
+            "leamp_shell_integration_install",
+            "leamp_shell_integration_remove",
+        ] {
+            find(name);
+        }
+        for name in [
+            "leamp_daemon_shutdown",
+            "leamp_project_remove",
+            "leamp_shell_integration_remove",
+        ] {
+            assert_eq!(
+                find(name)["inputSchema"]["properties"]["confirm"]["type"],
+                "boolean"
+            );
+            assert!(
+                find(name)["inputSchema"]["required"]
+                    .as_array()
+                    .is_some_and(|required| required.iter().any(|key| key == "confirm"))
+            );
+        }
+        assert_eq!(
+            find("leamp_project_update")["inputSchema"]["properties"]["profile"]["enum"],
+            json!([
+                "genericphp",
+                "laravel",
+                "symfony",
+                "drupal",
+                "wordpress",
+                "processwire"
+            ])
+        );
+        assert!(
+            find("leamp_status")["description"]
+                .as_str()
+                .is_some_and(|description| description.contains("setup_complete"))
+        );
+        assert!(
+            find("leamp_daemon_start")["description"]
+                .as_str()
+                .is_some_and(|description| description.contains("30 seconds"))
+        );
+        assert!(
+            find("leamp_project_add")["inputSchema"]["properties"]
+                .get("profile")
+                .is_some()
+        );
     }
 
     #[test]
@@ -1324,7 +1887,7 @@ mod tests {
     }
 
     #[test]
-    fn destructive_database_tools_require_confirmation() {
+    fn destructive_tools_require_confirmation() {
         require_confirm(&json!({ "confirm": true })).unwrap();
         let error = require_confirm(&json!({})).unwrap_err();
         assert!(error.contains("confirm"));
@@ -1335,6 +1898,193 @@ mod tests {
         #[cfg(not(windows))]
         let absolute = "/tmp/demo.sql";
         absolute_path(&json!({ "path": absolute }), "path").unwrap();
+    }
+
+    #[tokio::test]
+    async fn lifecycle_tools_require_confirmation_before_side_effects() {
+        for error in [
+            daemon_shutdown(&json!({})).await.unwrap_err(),
+            project_remove(&json!({ "name": "demo" }))
+                .await
+                .unwrap_err(),
+            shell_integration_remove(&json!({})).await.unwrap_err(),
+        ] {
+            assert!(error.contains("confirm"), "{error}");
+        }
+    }
+
+    #[test]
+    fn application_profile_names_match_the_schema() {
+        assert_eq!(parse_profile("genericphp").unwrap(), Profile::GenericPhp);
+        assert_eq!(parse_profile("laravel").unwrap(), Profile::Laravel);
+        assert_eq!(parse_profile("symfony").unwrap(), Profile::Symfony);
+        assert_eq!(parse_profile("drupal").unwrap(), Profile::Drupal);
+        assert_eq!(parse_profile("wordpress").unwrap(), Profile::Wordpress);
+        assert_eq!(parse_profile("processwire").unwrap(), Profile::ProcessWire);
+        assert!(parse_profile("generic").unwrap_err().contains("profile"));
+    }
+
+    #[test]
+    fn update_options_preserve_explicit_false_and_validate_combinations() {
+        assert!(parse_update_options(&json!({})).unwrap().is_empty());
+
+        let options = parse_update_options(&json!({
+            "profile": "symfony",
+            "mail": false,
+            "autostart": false,
+            "supervisor": false,
+            "clear_cron": true,
+            "cron_preset": false
+        }))
+        .unwrap();
+        assert_eq!(options.profile, Some(Profile::Symfony));
+        assert_eq!(options.mail, Some(false));
+        assert_eq!(options.autostart, Some(false));
+        assert_eq!(options.supervisor, SupervisorUpdate::Disable);
+        assert!(options.clear_cron);
+        assert!(!options.cron_preset);
+        assert!(!options.is_empty());
+
+        let options = parse_update_options(&json!({
+            "supervisor_command": ["@php", "artisan", "queue:work"],
+            "supervisor_args": ["--queue=high"],
+            "cron": ["*/5 * * * * @php artisan schedule:run"]
+        }))
+        .unwrap();
+        assert_eq!(
+            options.supervisor,
+            SupervisorUpdate::Command(vec![
+                "@php".into(),
+                "artisan".into(),
+                "queue:work".into(),
+                "--queue=high".into(),
+            ])
+        );
+        let cron = options.cron.expect("cron lines are parsed");
+        assert_eq!(cron.len(), 1);
+        assert_eq!(cron[0].schedule, "*/5 * * * *");
+
+        let error = parse_update_options(&json!({ "supervisor_args": ["--flag"] })).unwrap_err();
+        assert!(error.contains("supervisor_command"));
+        let error = parse_update_options(&json!({
+            "supervisor": false,
+            "supervisor_command": ["worker"]
+        }))
+        .unwrap_err();
+        assert!(error.contains("supervisor"));
+        let error = parse_update_options(&json!({ "supervisor_command": [] })).unwrap_err();
+        assert!(error.contains("supervisor_command"));
+        let error = parse_update_options(&json!({ "clear_cron": true, "cron": [] })).unwrap_err();
+        assert!(error.contains("clear_cron"));
+        let error =
+            parse_update_options(&json!({ "clear_cron": true, "cron_preset": true })).unwrap_err();
+        assert!(error.contains("clear_cron"));
+        let error = parse_update_options(&json!({ "mail": "no" })).unwrap_err();
+        assert!(error.contains("boolean"));
+        let error = parse_update_options(&json!({ "profile": "unknown" })).unwrap_err();
+        assert!(error.contains("profile"));
+    }
+
+    #[tokio::test]
+    async fn project_add_and_update_reject_invalid_arguments_before_daemon() {
+        let error = project_add(&json!({
+            "path": "/tmp",
+            "supervisor_args": ["--flag"]
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("supervisor_command"));
+        let error = project_add(&json!({ "path": "   " })).await.unwrap_err();
+        assert!(error.contains("path"));
+        let error = project_update(&json!({ "name": "demo" }))
+            .await
+            .unwrap_err();
+        assert!(error.contains("no project settings"));
+        let error = project_update(&json!({
+            "name": "demo",
+            "supervisor_args": ["--flag"]
+        }))
+        .await
+        .unwrap_err();
+        assert!(error.contains("supervisor_command"));
+    }
+
+    #[test]
+    fn home_paths_expand_only_a_leading_tilde() {
+        assert_eq!(
+            expand_home_path("/tmp/demo").unwrap(),
+            PathBuf::from("/tmp/demo")
+        );
+        if let Some(home) = std::env::var_os("HOME") {
+            assert_eq!(
+                expand_home_path("~/demo").unwrap(),
+                PathBuf::from(home).join("demo")
+            );
+        } else {
+            assert!(expand_home_path("~/demo").unwrap_err().contains("HOME"));
+        }
+        assert!(expand_home_path("  ").unwrap_err().contains("path"));
+    }
+
+    #[test]
+    fn settings_are_read_without_creating_or_modifying_config() {
+        let (paths, base) = temp_paths("settings");
+        let output = settings_for(&paths).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["configured"], false);
+        assert_eq!(value["settings"]["schema_version"], 1);
+        assert_eq!(value["settings"]["general"]["domain_suffix"], "dev");
+        assert!(!paths.config.join("config.toml").exists());
+        assert!(!setup_complete(&paths));
+
+        std::fs::create_dir_all(&paths.config).unwrap();
+        let config = "schema_version = 1\n\n[general]\ndomain_suffix = \"test\"\nhttps = true\nautostart = false\n\n[defaults]\nweb_server = \"nginx\"\nphp = \"8.5\"\ndatabase = \"none\"\ncache = \"none\"\ncomposer = \"2\"\nnode = \"24\"\n";
+        std::fs::write(paths.config.join("config.toml"), config).unwrap();
+        assert!(setup_complete(&paths));
+        let output = settings_for(&paths).unwrap();
+        let value: Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["configured"], true);
+        assert_eq!(value["settings"]["general"]["domain_suffix"], "test");
+
+        std::fs::write(paths.config.join("config.toml"), "invalid = [").unwrap();
+        let error = settings_for(&paths).unwrap_err();
+        assert!(error.contains("cannot read LEAMP settings"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(paths.config.join("config.toml")).unwrap(),
+            "invalid = ["
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn shell_integration_status_contract_is_parsed_and_validated() {
+        let text = r#"{"shim_dir":"/tmp/shims","shims_installed":true,"missing_tools":[],"path_active":false,"shell_configured":true,"shell_file":"/home/user/.bashrc"}"#;
+        let status = parse_shell_integration_status(text).unwrap();
+        assert_eq!(status.shim_dir, PathBuf::from("/tmp/shims"));
+        assert!(status.shims_installed);
+        assert_eq!(status.missing_tools, Vec::<String>::new());
+        assert!(!status.path_active);
+        assert!(status.shell_configured);
+        assert_eq!(status.shell_file, Some(PathBuf::from("/home/user/.bashrc")));
+        let error = parse_shell_integration_status("not json").unwrap_err();
+        assert!(error.contains("shell integration status"));
+    }
+
+    #[tokio::test]
+    async fn daemon_status_reply_extends_the_silence_deadline() {
+        let mut deadline = tokio::time::Instant::now() + STARTUP_SILENCE_TIMEOUT;
+        let original = deadline;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        note_daemon_reply(&mut deadline);
+        assert!(deadline > original);
+        let remaining = deadline - tokio::time::Instant::now();
+        assert!(remaining <= STARTUP_SILENCE_TIMEOUT);
+        assert!(
+            remaining
+                > STARTUP_SILENCE_TIMEOUT
+                    .checked_sub(Duration::from_secs(1))
+                    .unwrap()
+        );
     }
 
     #[test]

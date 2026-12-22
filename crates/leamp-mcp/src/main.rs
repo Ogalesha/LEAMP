@@ -232,7 +232,7 @@ fn initialize(params: &Value) -> Value {
             "title": "LEAMP",
             "version": env!("CARGO_PKG_VERSION"),
         },
-        "instructions": "Check leamp_status first. If needed, start LEAMP with leamp_daemon_start. Add a folder with leamp_project_add, start it with leamp_project_start, and run commands with leamp_project_exec. Use the returned project URLs for HTTP and HTTPS.",
+        "instructions": "Check leamp_status first. If setup_complete is false, call leamp_setup. Start LEAMP with leamp_daemon_start. Add a folder with leamp_project_add, edit it with leamp_project_update, start it with leamp_project_start, and run commands with leamp_project_exec. Use the returned project URLs for HTTP and HTTPS.",
     })
 }
 
@@ -431,7 +431,7 @@ mod tests {
         let tools = reply["result"]["tools"]
             .as_array()
             .expect("tools is an array");
-        assert_eq!(tools.len(), 26);
+        assert_eq!(tools.len(), 32);
         assert!(
             tools
                 .iter()

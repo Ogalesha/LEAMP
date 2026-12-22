@@ -125,6 +125,109 @@ def mcp_call(process, payload):
     return json.loads(line)
 
 
+def new_project_input(project, **overrides):
+    payload = {
+        "path": project["path"],
+        "name": project["name"],
+        "hostname": project["hostname"],
+        "web_port": project["web_port"],
+        "database_port": project["database_port"],
+        "document_root": project["document_root"],
+        "profile": project["profile"],
+        "web_server": project["web_server"],
+        "php": project["php"],
+        "composer": project["composer"],
+        "node": project["node"],
+        "database": project["database"],
+        "cache": project["cache"],
+        "supervisor": project["supervisor"],
+        "cron": project["cron"],
+        "cron_preset": False,
+        "clear_cron": False,
+        "mail": project["mail"],
+        "autostart": project["autostart"],
+    }
+    payload.update(overrides)
+    return payload
+
+
+class McpClient:
+    """One initialized MCP session for functional acceptance checks."""
+
+    def __init__(self, extra_env=None):
+        self.process = subprocess.Popen(
+            [str(binary_dir / "leamp-mcp")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            env=env | (extra_env or {}),
+        )
+        self.next_id = 0
+        initialized = self.request(
+            "initialize",
+            {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "acceptance", "version": "1"},
+            },
+        )
+        assert initialized["result"]["serverInfo"]["name"] == "leamp", initialized
+        self.process.stdin.write(
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"
+        )
+        self.process.stdin.flush()
+
+    def request(self, method, params=None):
+        self.next_id += 1
+        payload = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        if params is not None:
+            payload["params"] = params
+        return mcp_call(self.process, payload)
+
+    def _tool(self, name, arguments=None):
+        reply = self.request(
+            "tools/call", {"name": name, "arguments": arguments or {}}
+        )
+        assert "result" in reply, reply
+        result = reply["result"]
+        content = result.get("content", [])
+        assert content and content[0]["type"] == "text", result
+        return result["isError"], content[0]["text"]
+
+    def ok_json(self, name, arguments=None):
+        failed, text = self._tool(name, arguments)
+        assert not failed, (name, text)
+        return json.loads(text)
+
+    def ok_text(self, name, arguments=None):
+        failed, text = self._tool(name, arguments)
+        assert not failed, (name, text)
+        return text
+
+    def error(self, name, arguments=None):
+        failed, text = self._tool(name, arguments)
+        assert failed, (name, text)
+        return text
+
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.process.stdin.close()
+            except OSError:
+                pass
+            try:
+                self.process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.process.terminate()
+                self.process.wait(timeout=10)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
+
 def wait_for_daemon(process):
     for _ in range(240):
         if sock.is_socket():
@@ -159,6 +262,18 @@ try:
     assert not status["result"]["isError"], status
     duplicate_init = mcp_call(mcp, {"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
     assert duplicate_init["error"]["code"] == -32600, duplicate_init
+    listed = mcp_call(mcp, {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})
+    tool_names = [tool["name"] for tool in listed["result"]["tools"]]
+    assert len(tool_names) == 32, tool_names
+    for required in (
+        "leamp_setup",
+        "leamp_settings",
+        "leamp_project_update",
+        "leamp_shell_integration_status",
+        "leamp_shell_integration_install",
+        "leamp_shell_integration_remove",
+    ):
+        assert required in tool_names, required
     mcp.terminate()
     mcp.wait(timeout=10)
     mcp = None
@@ -465,6 +580,300 @@ try:
         request("project_start", {"name": name})
     print("PASS failed shared rewrite: all affected projects need recovery", flush=True)
 
+    # MCP functional coverage mirrors the desktop and CLI operations.
+    mcp_path = base / "mcp-update"
+    (mcp_path / "public").mkdir(parents=True)
+    (mcp_path / "public/index.php").write_text("<?php echo 'mcp-update';", encoding="utf-8")
+    mcp_relative = "~/" + str(mcp_path.relative_to(Path.home()))
+    laravel_preset = ["@php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=90"]
+    symfony_preset = ["@php", "bin/console", "messenger:consume", "async", "--time-limit=3600"]
+    with McpClient() as client:
+        settings = client.ok_json("leamp_settings")
+        assert settings["configured"] is True, settings
+        assert Path(settings["config_file"]).is_file(), settings
+        assert settings["settings"]["schema_version"] == 1, settings
+
+        started = client.ok_json("leamp_daemon_start")
+        assert started["ready"] and started["daemon_running"], started
+
+        for tool, arguments in (
+            ("leamp_project_remove", {"name": "fault-one"}),
+            ("leamp_shell_integration_remove", {}),
+            ("leamp_daemon_shutdown", {}),
+        ):
+            guard = client.error(tool, arguments)
+            assert "confirm" in guard, (tool, guard)
+        assert daemon.poll() is None and request("status")["ready"]
+
+        error = client.error("leamp_project_add", {"path": mcp_relative, "supervisor_args": ["--orphan"]})
+        assert "supervisor_command" in error, error
+        error = client.error("leamp_project_update", {"name": "mcp-update"})
+        assert "no project settings" in error, error
+        assert all(item["project"]["name"] != "mcp-update" for item in request("project_list"))
+
+        added = client.ok_json("leamp_project_add", {
+            "path": mcp_relative,
+            "name": "mcp-update",
+            "hostname": "mcp-update.test",
+            "profile": "laravel",
+            "web": "nginx",
+            "php": "8.5",
+            "composer": "2",
+            "node": "24",
+            "database": "none",
+            "cache": "none",
+            "supervisor": True,
+            "cron": ["* * * * * @php artisan schedule:run"],
+            "mail": True,
+            "autostart": True,
+        })
+        assert "not synchronized" not in str(added.get("hosts", "")), added
+        status = added["project"]
+        project = status["project"]
+        assert not status["running"], status
+        assert Path(project["path"]).resolve() == mcp_path.resolve(), project
+        assert project["profile"] == "laravel" and project["document_root"] == "public", project
+        assert project["web_server"] == "nginx" and project["php"] == "8.5", project
+        assert project["database"] == "none" and project["database_port"] is None, project
+        assert project["cache"] == "none" and project["mail"] and project["autostart"], project
+        assert project["supervisor"] == {"enabled": True, "command": laravel_preset}, project
+        assert len(project["cron"]) == 1 and project["cron"][0]["enabled"], project["cron"]
+
+        raw_input = new_project_input(project, cron=project["cron"] + [{
+            "enabled": False,
+            "schedule": "0 3 * * *",
+            "command": ["@php", "artisan", "queue:prune"],
+        }])
+        seeded = request("project_update", {"name": "mcp-update", "input": raw_input})
+        project = seeded["project"]
+        assert len(project["cron"]) == 2 and not project["cron"][1]["enabled"], project["cron"]
+
+        updated = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "web": "apache",
+            "php": "8.4",
+            "mail": False,
+            "autostart": False,
+        })
+        assert "not synchronized" not in str(updated.get("hosts", "")), updated
+        current = updated["project"]["project"]
+        assert updated["project"]["running"] is False, updated
+        assert current["id"] == project["id"] and current["web_port"] == project["web_port"], current
+        assert current["name"] == project["name"] and current["hostname"] == project["hostname"], current
+        assert current["path"] == project["path"] and current["document_root"] == "public", current
+        assert current["profile"] == "laravel" and current["web_server"] == "apache", current
+        assert current["php"] == "8.4" and current["mail"] is False and current["autostart"] is False, current
+        assert current["database"] == "none" and current["cache"] == "none", current
+        assert current["supervisor"] == project["supervisor"], current
+        assert current["cron"] == project["cron"], current
+
+        migrated = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "profile": "symfony",
+        })
+        current = migrated["project"]["project"]
+        assert current["profile"] == "symfony" and current["document_root"] == "public", current
+        assert current["supervisor"] == {"enabled": True, "command": symfony_preset}, current
+        assert len(current["cron"]) == 2 and any(not entry["enabled"] for entry in current["cron"])
+
+        custom = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "supervisor_command": ["custom-worker", "--flag"],
+            "supervisor_args": ["--extra"],
+        })
+        assert custom["project"]["project"]["supervisor"] == {
+            "enabled": True,
+            "command": ["custom-worker", "--flag", "--extra"],
+        }, custom
+        preserved = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "profile": "genericphp",
+        })
+        current = preserved["project"]["project"]
+        assert current["profile"] == "genericphp", current
+        assert current["supervisor"] == {
+            "enabled": True,
+            "command": ["custom-worker", "--flag", "--extra"],
+        }, current
+
+        replaced = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "cron": ["*/5 * * * * @php artisan schedule:run"],
+        })
+        cron_entries = replaced["project"]["project"]["cron"]
+        enabled_entries = [entry for entry in cron_entries if entry["enabled"]]
+        assert len(enabled_entries) == 1 and enabled_entries[0]["schedule"] == "*/5 * * * *", cron_entries
+        assert len(cron_entries) == 2 and any(not entry["enabled"] for entry in cron_entries), cron_entries
+
+        error = client.error("leamp_project_update", {
+            "name": "mcp-update",
+            "cron_preset": True,
+        })
+        assert "no default schedule" in error, error
+
+        preset = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "profile": "laravel",
+            "cron_preset": True,
+        })
+        current = preset["project"]["project"]
+        cron_entries = current["cron"]
+        enabled_entries = [entry for entry in cron_entries if entry["enabled"]]
+        assert len(enabled_entries) == 1, cron_entries
+        assert enabled_entries[0]["schedule"] == "* * * * *", enabled_entries
+        assert enabled_entries[0]["command"] == ["@php", "artisan", "schedule:run"], enabled_entries
+        assert any(not entry["enabled"] for entry in cron_entries), cron_entries
+        assert current["supervisor"]["command"] == ["custom-worker", "--flag", "--extra"], current
+
+        cleared = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "clear_cron": True,
+        })
+        assert cleared["project"]["project"]["cron"] == [], cleared["project"]["project"]["cron"]
+
+        mariadb = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "database": "mariadb",
+        })["project"]["project"]
+        assert mariadb["database"] == "mariadb", mariadb
+        assert mariadb["database_port"] and mariadb["database_port"] != mariadb["web_port"], mariadb
+        database_port = mariadb["database_port"]
+        postgres = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "database": "postgres",
+        })["project"]["project"]
+        assert postgres["database"] == "postgres" and postgres["database_port"] == database_port, postgres
+        sqlite = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "database": "sqlite",
+        })["project"]["project"]
+        assert sqlite["database"] == "sqlite" and sqlite["database_port"] is None, sqlite
+
+        disabled = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "supervisor": False,
+        })["project"]["project"]
+        assert disabled["supervisor"] == {"enabled": False, "command": []}, disabled
+        enabled = client.ok_json("leamp_project_update", {
+            "name": "mcp-update",
+            "supervisor": True,
+        })["project"]["project"]
+        assert enabled["supervisor"] == {"enabled": True, "command": laravel_preset}, enabled
+
+        error = client.error("leamp_project_update", {
+            "name": "mcp-update",
+            "clear_cron": True,
+            "cron": ["* * * * * @php artisan schedule:run"],
+        })
+        assert "clear_cron" in error, error
+        error = client.error("leamp_project_update", {
+            "name": "mcp-update",
+            "mail": "no",
+        })
+        assert "boolean" in error, error
+        info = client.ok_json("leamp_project_info", {"name": "mcp-update"})
+        assert info["project"]["name"] == "mcp-update", info
+
+        error = client.error("leamp_project_remove", {"name": "mcp-update", "confirm": False})
+        assert "confirm" in error, error
+        removed = client.ok_json("leamp_project_remove", {"name": "mcp-update", "confirm": True})
+        assert "mcp-update" in removed["result"], removed
+        assert "not synchronized" not in str(removed.get("hosts", "")), removed
+        assert (mcp_path / "public/index.php").is_file()
+        assert "not found" in client.error("leamp_project_info", {"name": "mcp-update"}).lower()
+
+        setup = client.ok_json("leamp_setup", {"shell_integration": False})
+        assert setup["setup_complete"] is True and setup["shell_integration_requested"] is False, setup
+        assert "Setup complete" in setup["stdout"], setup
+        assert "Shell integration was skipped" in setup["stdout"], setup
+    print("PASS MCP setup, settings, project update and confirmation guards", flush=True)
+
+    fresh_root = base / "mcp-fresh"
+    fresh_home = fresh_root / "home"
+    fresh_config = fresh_root / "config"
+    fresh_data = fresh_root / "data"
+    fresh_state = fresh_root / "state"
+    fresh_runtime = fresh_root / "runtime"
+    for directory in (fresh_home, fresh_config, fresh_data, fresh_state, fresh_runtime):
+        directory.mkdir(parents=True, mode=0o700)
+    fresh_config_file = fresh_config / "leamp/config.toml"
+    fresh_env = env | {
+        "HOME": str(fresh_home),
+        "XDG_CONFIG_HOME": str(fresh_config),
+        "XDG_DATA_HOME": str(fresh_data),
+        "XDG_STATE_HOME": str(fresh_state),
+        "XDG_RUNTIME_DIR": str(fresh_runtime),
+        "SHELL": "/bin/bash",
+    }
+    with McpClient(fresh_env) as fresh:
+        fresh_settings = fresh.ok_json("leamp_settings")
+        assert fresh_settings["configured"] is False, fresh_settings
+        assert not fresh_config_file.exists(), "settings created config.toml"
+        offline = fresh.ok_json("leamp_status")
+        assert offline["daemon_running"] is False and offline["setup_complete"] is False, offline
+        assert "leamp_setup" in offline["hint"], offline
+        error = fresh.error("leamp_setup", {"shell_integration": "no"})
+        assert "boolean" in error, error
+        assert not fresh_config_file.exists(), "invalid setup created config.toml"
+        fresh_config_file.parent.mkdir(parents=True, exist_ok=True)
+        fresh_config_file.write_text("invalid = [\n", encoding="utf-8")
+        error = fresh.error("leamp_settings", {})
+        assert "cannot read LEAMP settings" in error, error
+        offline = fresh.ok_json("leamp_status")
+        assert offline["setup_complete"] is True, offline
+        assert "leamp_daemon_start" in offline["hint"], offline
+    print("PASS MCP offline status and settings", flush=True)
+
+    shell_root = base / "mcp-shell"
+    shell_home = shell_root / "home"
+    shell_config = shell_root / "config"
+    shell_data = shell_root / "data"
+    shell_state = shell_root / "state"
+    shell_runtime = shell_root / "runtime"
+    for directory in (shell_home, shell_config, shell_data, shell_state, shell_runtime):
+        directory.mkdir(parents=True, mode=0o700)
+    shell_shim = shell_data / "leamp/bin"
+    shell_bashrc = shell_home / ".bashrc"
+    shell_bashrc.write_text("export EDITOR=vim\n", encoding="utf-8")
+    shell_env = env | {
+        "HOME": str(shell_home),
+        "XDG_CONFIG_HOME": str(shell_config),
+        "XDG_DATA_HOME": str(shell_data),
+        "XDG_STATE_HOME": str(shell_state),
+        "XDG_RUNTIME_DIR": str(shell_runtime),
+        "SHELL": "/bin/bash",
+        "PATH": f"{shell_shim}:{env['PATH']}",
+    }
+    with McpClient(shell_env) as shell:
+        status = shell.ok_json("leamp_shell_integration_status")
+        assert status["shim_dir"] == str(shell_shim), status
+        assert Path(status["shell_file"]) == shell_bashrc, status
+        assert not status["shims_installed"] and not status["shell_configured"], status
+        assert sorted(status["missing_tools"]) == ["composer", "node", "npm", "npx", "php"], status
+        error = shell.error("leamp_shell_integration_remove", {})
+        assert "confirm" in error, error
+        assert shell_bashrc.read_text() == "export EDITOR=vim\n"
+        removed = shell.ok_json("leamp_shell_integration_remove", {"confirm": True})
+        assert "not installed" in removed["stdout"], removed
+        installed = shell.ok_json("leamp_shell_integration_install", {})
+        assert "LEAMP shims are ready" in installed["stdout"], installed
+        for tool in ("php", "composer", "node", "npm", "npx"):
+            assert (shell_shim / tool).is_symlink(), tool
+        content = shell_bashrc.read_text()
+        assert content.count("# BEGIN LEAMP SHELL") == 1 and "export EDITOR=vim" in content, content
+        again = shell.ok_json("leamp_shell_integration_install", {})
+        assert "already configured" in again["stdout"], again
+        assert shell_bashrc.read_text().count("# BEGIN LEAMP SHELL") == 1
+        status = shell.ok_json("leamp_shell_integration_status")
+        assert status["shims_installed"] and status["shell_configured"] and status["path_active"], status
+        removed = shell.ok_json("leamp_shell_integration_remove", {"confirm": True})
+        assert "removed" in removed["stdout"].lower(), removed
+        assert not shell_shim.exists(), "remove left the shim directory"
+        assert shell_bashrc.read_text() == "export EDITOR=vim\n"
+        status = shell.ok_json("leamp_shell_integration_status")
+        assert not status["shims_installed"] and not status["shell_configured"], status
+    print("PASS MCP shell integration status, install and guarded remove", flush=True)
+
     # A real long-running tool must not block ping, cancellation, or EOF.
     for mode in ("cancel", "eof"):
         mcp = subprocess.Popen([str(binary_dir / "leamp-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
@@ -501,7 +910,12 @@ try:
             file.write_text("invalid = [")
         else:
             file.unlink()
-    request("shutdown")
+    with McpClient() as client:
+        error = client.error("leamp_daemon_shutdown", {})
+        assert "confirm" in error, error
+        assert request("status")["ready"]
+        stopped = client.ok_text("leamp_daemon_shutdown", {"confirm": True})
+        assert "stopped" in stopped.lower(), stopped
     daemon.wait(timeout=30)
     for item in fault_projects:
         if not mac:

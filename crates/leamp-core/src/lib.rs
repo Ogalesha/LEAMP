@@ -334,26 +334,22 @@ impl Default for GlobalConfig {
 }
 
 impl GlobalConfig {
-    /// Loads the global configuration or creates a secure default.
+    /// Loads the global configuration without creating a missing file.
+    ///
+    /// Returns `None` when `config.toml` does not exist. Existing files are
+    /// validated with the same schema and domain checks as [`Self::load_or_create`].
     ///
     /// # Errors
     ///
-    /// Returns an error for unsupported schemas, invalid settings, or filesystem failures.
-    pub fn load_or_create(paths: &Paths) -> Result<Self> {
+    /// Returns an error for invalid settings or filesystem failures.
+    pub fn load(paths: &Paths) -> Result<Option<Self>> {
         let file = paths.config.join("config.toml");
-        if !file.exists() {
-            let default = Self::default();
-            atomic_write(
-                &file,
-                toml::to_string_pretty(&default)
-                    .map_err(|e| LeampError::Config(e.to_string()))?
-                    .as_bytes(),
-                0o600,
-            )?;
-            return Ok(default);
-        }
-        let value: Self = toml::from_str(&fs::read_to_string(file)?)
-            .map_err(|e| LeampError::Config(e.to_string()))?;
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let value: Self = toml::from_str(&text).map_err(|e| LeampError::Config(e.to_string()))?;
         if value.schema_version != CONFIG_SCHEMA {
             return Err(LeampError::Config(format!(
                 "unsupported schema version {}",
@@ -361,7 +357,28 @@ impl GlobalConfig {
             )));
         }
         validate_domain(&format!("project.{}", value.general.domain_suffix))?;
-        Ok(value)
+        Ok(Some(value))
+    }
+
+    /// Loads the global configuration or creates a secure default.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for unsupported schemas, invalid settings, or filesystem failures.
+    pub fn load_or_create(paths: &Paths) -> Result<Self> {
+        if let Some(value) = Self::load(paths)? {
+            return Ok(value);
+        }
+        let file = paths.config.join("config.toml");
+        let default = Self::default();
+        atomic_write(
+            &file,
+            toml::to_string_pretty(&default)
+                .map_err(|e| LeampError::Config(e.to_string()))?
+                .as_bytes(),
+            0o600,
+        )?;
+        Ok(default)
     }
 }
 
@@ -627,6 +644,168 @@ pub struct NewProject {
     pub mail: bool,
     /// Whether the daemon starts the project on login.
     pub autostart: bool,
+}
+
+/// Worker selection supplied to a project update.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SupervisorUpdate {
+    /// Keep the current worker configuration.
+    #[default]
+    Keep,
+    /// Enable the worker, keeping a custom command or using the profile preset.
+    Enable,
+    /// Disable the worker and clear its command.
+    Disable,
+    /// Enable the worker with a replacement executable and literal arguments.
+    Command(Vec<String>),
+}
+
+/// Editable project settings supplied to [`update_input`].
+///
+/// Unset fields keep their existing values. Boolean fields are optional so an
+/// explicit `false` can be distinguished from omission.
+#[derive(Clone, Debug, Default)]
+pub struct UpdateOptions {
+    /// Replacement document root relative to the project.
+    pub document_root: Option<PathBuf>,
+    /// Replacement application profile.
+    pub profile: Option<Profile>,
+    /// Replacement web server.
+    pub web_server: Option<WebServer>,
+    /// Replacement PHP version.
+    pub php: Option<String>,
+    /// Replacement Node.js major version.
+    pub node: Option<String>,
+    /// Replacement database engine.
+    pub database: Option<Database>,
+    /// Replacement cache engine.
+    pub cache: Option<Cache>,
+    /// Replacement Composer major version.
+    pub composer: Option<String>,
+    /// Worker selection.
+    pub supervisor: SupervisorUpdate,
+    /// Replacement enabled scheduled tasks.
+    pub cron: Option<Vec<CronEntry>>,
+    /// Whether the profile scheduled-task preset is used when `cron` is empty.
+    pub cron_preset: bool,
+    /// Whether every scheduled task, including disabled entries, is removed.
+    pub clear_cron: bool,
+    /// Replacement Mailpit setting.
+    pub mail: Option<bool>,
+    /// Replacement login autostart setting.
+    pub autostart: Option<bool>,
+}
+
+impl UpdateOptions {
+    /// Returns true when no editable setting was supplied.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.document_root.is_none()
+            && self.profile.is_none()
+            && self.web_server.is_none()
+            && self.php.is_none()
+            && self.node.is_none()
+            && self.database.is_none()
+            && self.cache.is_none()
+            && self.composer.is_none()
+            && self.supervisor == SupervisorUpdate::Keep
+            && self.cron.is_none()
+            && !self.cron_preset
+            && !self.clear_cron
+            && self.mail.is_none()
+            && self.autostart.is_none()
+    }
+}
+
+/// Merges supplied update options with the existing project.
+///
+/// `Project::from_update` receives a complete input so omitted options keep
+/// their current values instead of falling back to global defaults. When the
+/// profile changes and the worker still uses the old profile's preset, the
+/// preset migrates to the new profile; custom worker commands are preserved.
+///
+/// # Errors
+///
+/// Returns an error when no update option was supplied.
+pub fn update_input(existing: &Project, options: UpdateOptions) -> Result<NewProject> {
+    if options.is_empty() {
+        return Err(LeampError::Config(
+            "no project settings were supplied to update".into(),
+        ));
+    }
+    let profile = options.profile.unwrap_or(existing.profile);
+    let old_preset = default_supervisor_command(existing.profile);
+    let new_preset = default_supervisor_command(profile);
+    let uses_profile_preset = !old_preset.is_empty() && existing.supervisor.command == old_preset;
+    let migrates_preset = profile != existing.profile && uses_profile_preset;
+    let supervisor = match options.supervisor {
+        SupervisorUpdate::Keep => {
+            if migrates_preset && !new_preset.is_empty() {
+                SupervisorConfig {
+                    enabled: existing.supervisor.enabled,
+                    command: new_preset,
+                }
+            } else {
+                existing.supervisor.clone()
+            }
+        }
+        SupervisorUpdate::Enable => {
+            let command = if migrates_preset && !new_preset.is_empty() {
+                new_preset
+            } else {
+                existing.supervisor.command.clone()
+            };
+            SupervisorConfig {
+                enabled: true,
+                command,
+            }
+        }
+        SupervisorUpdate::Disable => SupervisorConfig {
+            enabled: false,
+            command: Vec::new(),
+        },
+        SupervisorUpdate::Command(command) => SupervisorConfig {
+            enabled: true,
+            command,
+        },
+    };
+    let cron = if options.clear_cron {
+        Vec::new()
+    } else if let Some(cron) = options.cron {
+        cron
+    } else if options.cron_preset {
+        Vec::new()
+    } else {
+        existing
+            .cron
+            .iter()
+            .filter(|entry| entry.enabled)
+            .cloned()
+            .collect()
+    };
+    Ok(NewProject {
+        path: existing.path.clone(),
+        name: Some(existing.name.clone()),
+        hostname: Some(existing.hostname.clone()),
+        web_port: existing.web_port,
+        database_port: existing.database_port,
+        document_root: options
+            .document_root
+            .or_else(|| Some(existing.document_root.clone())),
+        profile: Some(profile),
+        web_server: options.web_server.or(Some(existing.web_server)),
+        php: options.php.or_else(|| Some(existing.php.clone())),
+        composer: options.composer.or_else(|| Some(existing.composer.clone())),
+        node: options.node.or_else(|| Some(existing.node.clone())),
+        database: options.database.or(Some(existing.database)),
+        cache: options.cache.or(Some(existing.cache)),
+        supervisor,
+        cron,
+        cron_preset: options.cron_preset,
+        clear_cron: options.clear_cron,
+        mail: options.mail.unwrap_or(existing.mail),
+        autostart: options.autostart.unwrap_or(existing.autostart),
+    })
 }
 
 impl Project {
@@ -2340,6 +2519,198 @@ mod tests {
         let text = serde_json::to_string(&envelope).unwrap();
         let parsed: Envelope<Request> = serde_json::from_str(&text).unwrap();
         assert!(matches!(parsed.payload, Request::ResolveExecutionAt { .. }));
+    }
+
+    #[test]
+    fn global_config_load_never_creates_and_rejects_invalid_files() {
+        let base = std::env::temp_dir().join(format!("leamp-config-{}", Uuid::new_v4()));
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        assert!(GlobalConfig::load(&paths).unwrap().is_none());
+        assert!(!paths.config.join("config.toml").exists());
+        std::fs::create_dir_all(&paths.config).unwrap();
+        let mut expected = GlobalConfig::default();
+        expected.general.domain_suffix = "test".into();
+        std::fs::write(
+            paths.config.join("config.toml"),
+            toml::to_string_pretty(&expected).unwrap(),
+        )
+        .unwrap();
+        let loaded = GlobalConfig::load(&paths).unwrap().unwrap();
+        assert_eq!(loaded.general.domain_suffix, "test");
+        std::fs::write(paths.config.join("config.toml"), "invalid = [").unwrap();
+        let _ = GlobalConfig::load(&paths).unwrap_err();
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one shared fixture verifies worker, cron and boolean update semantics"
+    )]
+    fn shared_update_input_handles_cron_workers_and_empty_options() {
+        let path = std::env::temp_dir().join(format!("leamp-update-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&path).unwrap();
+        let existing = Project::from_new(
+            NewProject {
+                path: path.clone(),
+                name: Some("update-test".into()),
+                hostname: Some("update-test.dev".into()),
+                web_port: None,
+                database_port: None,
+                document_root: Some(PathBuf::from(".")),
+                profile: Some(Profile::Laravel),
+                web_server: None,
+                php: None,
+                composer: None,
+                node: None,
+                database: None,
+                cache: None,
+                supervisor: SupervisorConfig {
+                    enabled: true,
+                    command: default_supervisor_command(Profile::Laravel),
+                },
+                cron: vec![
+                    CronEntry {
+                        enabled: true,
+                        schedule: "* * * * *".into(),
+                        command: vec!["@php".into(), "artisan".into(), "schedule:run".into()],
+                    },
+                    CronEntry {
+                        enabled: false,
+                        schedule: "0 3 * * *".into(),
+                        command: vec!["@php".into(), "artisan".into(), "queue:prune".into()],
+                    },
+                ],
+                cron_preset: false,
+                clear_cron: false,
+                mail: true,
+                autostart: true,
+            },
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        let _ = update_input(&existing, UpdateOptions::default()).unwrap_err();
+
+        let migrated = Project::from_update(
+            &existing,
+            update_input(
+                &existing,
+                UpdateOptions {
+                    profile: Some(Profile::Symfony),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(migrated.profile, Profile::Symfony);
+        assert_eq!(
+            migrated.supervisor.command,
+            default_supervisor_command(Profile::Symfony)
+        );
+        assert_eq!(migrated.cron.len(), 2);
+        assert!(migrated.cron.iter().any(|entry| !entry.enabled));
+
+        let mut with_custom = existing.clone();
+        with_custom.supervisor.command = vec!["custom-worker".into(), "--flag".into()];
+        let preserved = Project::from_update(
+            &with_custom,
+            update_input(
+                &with_custom,
+                UpdateOptions {
+                    profile: Some(Profile::Symfony),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(preserved.supervisor.command, ["custom-worker", "--flag"]);
+
+        let cleared = Project::from_update(
+            &existing,
+            update_input(
+                &existing,
+                UpdateOptions {
+                    clear_cron: true,
+                    mail: Some(false),
+                    autostart: Some(false),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(cleared.cron, Vec::<CronEntry>::new());
+        assert!(!cleared.mail);
+        assert!(!cleared.autostart);
+
+        let preset = Project::from_update(
+            &existing,
+            update_input(
+                &existing,
+                UpdateOptions {
+                    cron_preset: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(preset.cron.iter().filter(|entry| entry.enabled).count(), 1);
+        assert_eq!(
+            preset
+                .cron
+                .iter()
+                .find(|entry| entry.enabled)
+                .unwrap()
+                .schedule,
+            "* * * * *"
+        );
+        assert_eq!(preset.cron.iter().filter(|entry| !entry.enabled).count(), 1);
+
+        let replaced = Project::from_update(
+            &existing,
+            update_input(
+                &existing,
+                UpdateOptions {
+                    cron: Some(Vec::new()),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        assert_eq!(replaced.cron.len(), 1);
+        assert!(replaced.cron.iter().all(|entry| !entry.enabled));
+
+        let disabled = Project::from_update(
+            &existing,
+            update_input(
+                &existing,
+                UpdateOptions {
+                    supervisor: SupervisorUpdate::Disable,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        assert!(!disabled.supervisor.enabled);
+        assert_eq!(disabled.supervisor.command, Vec::<String>::new());
+
+        std::fs::remove_dir_all(path).unwrap();
     }
 
     fn project_at(path: &Path, name: &str) -> Project {
