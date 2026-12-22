@@ -1517,13 +1517,14 @@ async fn database_import(arguments: &Value) -> Result<String, String> {
 
 /// Lists log files or returns the tail of one of them.
 async fn logs(arguments: &Value) -> Result<String, String> {
-    let paths = paths()?;
-    let directory = paths.state.join("logs");
     let lines = optional_u64(arguments, "lines")?
         .unwrap_or(200)
         .clamp(1, LOG_LINES_MAX);
     let lines = usize::try_from(lines).map_err(|_overflow| "invalid `lines`".to_owned())?;
-    let Some(file) = optional_string(arguments, "file")? else {
+    let file = optional_string(arguments, "file")?;
+    let paths = paths()?;
+    let directory = paths.state.join("logs");
+    let Some(file) = file else {
         let mut entries = tokio::fs::read_dir(&directory)
             .await
             .map_err(|error| format!("cannot list {}: {error}", directory.display()))?;
@@ -2031,9 +2032,14 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.contains("boolean"), "{error}");
+        let demo_sql = if cfg!(windows) {
+            r"C:\Temp\demo.sql"
+        } else {
+            "/tmp/demo.sql"
+        };
         let error = database_import(&json!({
             "name": "demo",
-            "source": "/tmp/demo.sql",
+            "source": demo_sql,
             "confirm": true,
             "no_drop": "true"
         }))
@@ -2042,7 +2048,7 @@ mod tests {
         assert!(error.contains("boolean"), "{error}");
         let error = database_export(&json!({
             "name": "demo",
-            "destination": "/tmp/demo.sql",
+            "destination": demo_sql,
             "overwrite": 1
         }))
         .await

@@ -4,6 +4,16 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.4] - 2026-12-22
+
+### Fixed
+
+- MCP log-option validation now rejects invalid integer values before
+  resolving platform directories, keeping the contract test deterministic on
+  macOS runners.
+- MCP validation tests use a platform-appropriate absolute path, restoring
+  native Windows regression checks.
+
 ## [0.2.3] - 2026-12-22
 
 ### Added
