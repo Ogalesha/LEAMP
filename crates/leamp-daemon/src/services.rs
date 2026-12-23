@@ -555,22 +555,39 @@ impl Services<'_> {
         let runtime = self.paths.runtime.join("php").join(version);
         fs::create_dir_all(&runtime)?;
         let imagemagick_environment = RuntimeLayout::discover().imagemagick_environment();
-        let mut pool_environment = String::new();
-        for (key, value) in &imagemagick_environment {
-            writeln!(pool_environment, "env[{key}] = {value}").map_err(|error| {
-                LeampError::Config(format!("cannot render PHP-FPM pool: {error}"))
-            })?;
-        }
         let mut pools = String::new();
         for project in projects.iter().filter(|p| p.php == version) {
             safe_config_path(&project.path)?;
             let socket = self.php_socket(project);
             let root = project.absolute_document_root()?;
+            let xdebug_output = self.paths.state.join("logs/xdebug").join(&project.name);
+            fs::create_dir_all(&xdebug_output)?;
+            #[cfg(unix)]
+            fs::set_permissions(&xdebug_output, fs::Permissions::from_mode(0o700))?;
+            safe_config_path(&xdebug_output)?;
+            let mut pool_environment = String::new();
+            for (key, value) in &imagemagick_environment {
+                writeln!(pool_environment, "env[{key}] = {value}").map_err(|error| {
+                    LeampError::Config(format!("cannot render PHP-FPM pool: {error}"))
+                })?;
+            }
+            for (key, value) in &project.environment {
+                if key.starts_with("XDEBUG_")
+                    && key
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    && !value.chars().any(char::is_control)
+                {
+                    writeln!(pool_environment, "env[{key}] = {value}").map_err(|error| {
+                        LeampError::Config(format!("cannot render PHP-FPM pool: {error}"))
+                    })?;
+                }
+            }
             write!(pools,
-                "[{name}]\nlisten = {socket}\npm = ondemand\npm.max_children = {children}\npm.process_idle_timeout = {idle}s\npm.max_requests = {requests}\nchdir = {root}\ncatch_workers_output = yes\nclear_env = yes\n{pool_environment}security.limit_extensions = .php\n\n",
+                "[{name}]\nlisten = {socket}\npm = ondemand\npm.max_children = {children}\npm.process_idle_timeout = {idle}s\npm.max_requests = {requests}\nchdir = {root}\ncatch_workers_output = yes\nclear_env = yes\n{pool_environment}php_admin_value[xdebug.output_dir] = {xdebug_output}\nsecurity.limit_extensions = .php\n\n",
                 name = project.name, socket = socket.display(), children = project.resources.fpm_max_children,
                 idle = project.resources.fpm_idle_timeout_seconds, requests = project.resources.fpm_max_requests,
-                root = root.display(),
+                root = root.display(), xdebug_output = xdebug_output.display(),
             ).map_err(|error| LeampError::Config(format!("cannot render PHP-FPM pool: {error}")))?;
         }
         let pool_file = dir.join("pools.conf");
@@ -913,6 +930,13 @@ impl Services<'_> {
         self.wait_database_admin_until(engine, Some(unit), deadline)
     }
 
+    #[cfg_attr(
+        not(unix),
+        allow(
+            clippy::unnecessary_wraps,
+            reason = "non-Unix platforms have no stale endpoint files to clear"
+        )
+    )]
     #[allow(
         clippy::unused_self,
         reason = "cleanup belongs to the shared service API even when non-Unix platforms have no endpoint files"

@@ -46,17 +46,20 @@ for relative in \
 done
 install -d "$fixture/php/8.5/bin" "$fixture/php/8.5/lib/extensions" "$fixture/php/8.5/etc"
 : > "$fixture/php/8.5/lib/extensions/imagick.so"
+: > "$fixture/php/8.5/lib/extensions/xdebug.so"
 cat > "$fixture/php/8.5/bin/php" <<'EOF'
 #!/bin/sh
-if [ "${1:-}" = "-n" ] && [ "${2:-}" = "-c" ] && [ "${4:-}" = "-r" ]; then
-    printf '8.5'
+if [ "${1:-}" = "-n" ] && [ "${2:-}" = "-c" ]; then
+    if [ "${4:-}" = "-r" ]; then
+        printf '8.5'
+    fi
     exit 0
 fi
 exit 1
 EOF
 chmod 0755 "$fixture/php/8.5/bin/php"
 install -d "$fixture/php/8.5/etc"
-printf 'extension_dir=/usr/lib/leamp/runtime/php/8.5/lib/extensions\nextension=redis.so\nextension=imagick.so\nzend_extension=opcache.so\n' > "$fixture/php/8.5/etc/php.ini"
+printf 'extension_dir=/usr/lib/leamp/runtime/php/8.5/lib/extensions\nextension=redis.so\nextension=imagick.so\nzend_extension=opcache.so\nzend_extension=xdebug.so\n' > "$fixture/php/8.5/etc/php.ini"
 python3 - "$fixture" <<'PY'
 import hashlib
 import json
@@ -157,6 +160,7 @@ for installed in \
     ./usr/lib/leamp/runtime/php/8.5/bin/php \
     ./usr/lib/leamp/runtime/php/8.5/etc/php.ini \
     ./usr/lib/leamp/runtime/php/8.5/lib/extensions/imagick.so \
+    ./usr/lib/leamp/runtime/php/8.5/lib/extensions/xdebug.so \
     ./usr/lib/leamp/runtime/imagemagick/config/policy.xml \
     ./usr/lib/leamp/runtime/imagemagick/modules/coders/png.so \
     ./usr/lib/leamp/runtime/imagemagick/modules/coders/png.la \

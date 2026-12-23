@@ -365,6 +365,17 @@ def main():
                 ini.append(f"extension={name}.so")
         if "zend opcache" not in builtin and (OUT / f"php/{version}/lib/extensions/opcache.so").is_file():
             ini.append("zend_extension=opcache.so")
+        if "xdebug" not in builtin and (OUT / f"php/{version}/lib/extensions/xdebug.so").is_file():
+            ini.extend([
+                "zend_extension=xdebug.so",
+                "xdebug.mode=debug,develop",
+                "xdebug.start_with_request=trigger",
+                "xdebug.client_host=127.0.0.1",
+                "xdebug.client_port=9003",
+                "xdebug.discover_client_host=0",
+                "xdebug.log_level=0",
+                "xdebug.output_dir=/tmp",
+            ])
         config = OUT / f"php/{version}/etc/php.ini"
         config.parent.mkdir(parents=True)
         config.write_text("\n".join(ini) + "\n")

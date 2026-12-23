@@ -1336,6 +1336,7 @@ fn cleanup_project_runtime(paths: &Paths, project: &Project) {
         services.join("shims").join(&project.name),
         services.join(format!("redis-{}", project.name)),
         services.join(format!("mailpit-{}", project.name)),
+        paths.state.join("logs/xdebug").join(&project.name),
     ] {
         remove_project_path(&directory, true);
     }
@@ -3892,6 +3893,8 @@ mod tests {
         fs::write(&redis_config, "port 0").unwrap();
         let logs = paths.state.join("logs");
         fs::create_dir_all(&logs).unwrap();
+        let xdebug_dir = logs.join("xdebug/demo");
+        fs::create_dir_all(&xdebug_dir).unwrap();
         let log_files = [
             logs.join("demo-cron.log"),
             logs.join("demo-redis.log"),
@@ -3917,6 +3920,7 @@ mod tests {
         assert!(!redis_dir.exists());
         assert!(!mailpit_dir.exists());
         assert!(!redis_config.exists());
+        assert!(!xdebug_dir.exists());
         assert!(log_files.iter().all(|log| !log.exists()));
         assert!(pid_files.iter().all(|pid| !pid.exists()));
         assert_eq!(

@@ -430,6 +430,7 @@ try:
                     "$im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); "
                     "$copy = new Imagick(); $copy->readImageBlob($blob); "
                     "if ($copy->getImageWidth() !== 8) { http_response_code(500); exit('imagick failed'); } "
+                    "if (!extension_loaded('xdebug') || !str_contains((string) ini_get('xdebug.mode'), 'debug')) { http_response_code(500); exit('xdebug failed'); } "
                     "echo PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' database OK';"
                 )
                 (path / "index.php").write_text(source)
@@ -473,7 +474,8 @@ try:
                 with socket.create_connection((values["MAIL_HOST"], int(values["MAIL_PORT"])), timeout=5) as smtp:
                     assert smtp.recv(128).startswith(b"220")
                 php_check = (
-                    "if (!extension_loaded('pdo_pgsql') || !extension_loaded('redis') || !extension_loaded('imagick')) { fwrite(STDERR, 'required extension missing'); exit(1); } "
+                    "if (!extension_loaded('pdo_pgsql') || !extension_loaded('redis') || !extension_loaded('imagick') || !extension_loaded('xdebug')) { fwrite(STDERR, 'required extension missing'); exit(1); } "
+                    "if (!str_contains((string) ini_get('xdebug.mode'), 'debug') || !function_exists('xdebug_info')) { fwrite(STDERR, 'xdebug unavailable'); exit(1); } "
                     "$im = new Imagick(); $im->newImage(8, 8, new ImagickPixel('#123456'), 'png'); "
                     "$im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); "
                     "$copy = new Imagick(); $copy->readImageBlob($blob); "

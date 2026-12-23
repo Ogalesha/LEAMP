@@ -305,6 +305,7 @@ pub fn unit_journal_tail(unit: &str, lines: usize) -> String {
     }
 }
 
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 fn systemd_property<'a>(output: &'a str, name: &str) -> Option<&'a str> {
     output.lines().find_map(|line| {
         let (key, value) = line.split_once('=')?;
@@ -312,6 +313,7 @@ fn systemd_property<'a>(output: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 fn systemd_unit_exited_from_show(output: &str) -> bool {
     if systemd_property(output, "LoadState") == Some("not-found") {
         return true;

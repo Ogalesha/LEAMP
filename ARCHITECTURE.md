@@ -44,6 +44,7 @@ nginx, Apache, PHP-FPM and database servers are shared. Redis, Mailpit and worke
       config/
       modules/coders/
       modules/filters/
+    php/8.0..8.5/        php.ini, extensions (redis, imagick, xdebug), CLI/FPM
 
 ~/.config/leamp/       human-readable configuration
 ~/.local/share/leamp/  CA, certificates, owned persistent data

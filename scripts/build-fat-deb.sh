@@ -25,6 +25,7 @@ for required in \
     php/8.5/bin/php \
     php/8.5/sbin/php-fpm \
     php/8.5/lib/extensions/imagick.so \
+    php/8.5/lib/extensions/xdebug.so \
     composer/2/composer.phar \
     imagemagick/config/colors.xml \
     imagemagick/config/delegates.xml \

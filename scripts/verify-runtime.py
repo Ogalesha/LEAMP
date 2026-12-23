@@ -79,7 +79,7 @@ else:
 assert "8.5" in versions, "The runtime must include PHP 8.5"
 required = ["nginx/sbin/nginx", "apache/bin/apache2", "mariadb/bin/mariadbd", "mariadb/bin/mariadb-install-db", "mariadb/bin/mariadb", "mariadb/bin/mariadb-dump", "mariadb/libexec/mariadbd", "mysql/bin/mysqld", "mysql/bin/mysql", "mysql/bin/mysqldump", "postgres/bin/postgres", "postgres/bin/initdb", "postgres/bin/psql", "postgres/bin/pg_dump", "postgres/bin/pg_restore", "postgres/share/postgres.bki", "redis/bin/redis-server", "redis/bin/redis-cli", "mailpit/bin/mailpit", "node/bin/node", "node/npm/bin/npm-cli.js", "node/npm/bin/npx-cli.js", "composer/2/composer.phar", "imagemagick/config/colors.xml", "imagemagick/config/delegates.xml", "imagemagick/config/policy.xml", "imagemagick/config/type.xml", "imagemagick/modules/coders/png.so", "imagemagick/modules/coders/png.la", "imagemagick/modules/coders/jpeg.so", "imagemagick/modules/coders/jpeg.la"]
 for version in versions:
-    required.extend([f"php/{version}/bin/php", f"php/{version}/sbin/php-fpm", f"php/{version}/etc/php.ini", f"php/{version}/lib/extensions/imagick.so"])
+    required.extend([f"php/{version}/bin/php", f"php/{version}/sbin/php-fpm", f"php/{version}/etc/php.ini", f"php/{version}/lib/extensions/imagick.so", f"php/{version}/lib/extensions/xdebug.so"])
 for path in required:
     assert (root / path).is_file(), f"Missing runtime file: {path}"
 for version in versions:
@@ -94,10 +94,15 @@ for version in versions:
     with tempfile.NamedTemporaryFile(mode="w", suffix=".ini") as config:
         config.write(staged_ini + f"\nextension_dir={root}/php/{version}/lib/extensions\n")
         config.flush()
-        result = subprocess.run([str(root / f"php/{version}/bin/php"), "-n", "-c", config.name, "-r", "echo PHP_MAJOR_VERSION,'.',PHP_MINOR_VERSION,PHP_EOL; foreach(['pdo_mysql','pdo_pgsql','pdo_sqlite','mbstring','curl','intl','dom','zip','gd','bcmath','redis','imagick'] as $m) { if (!extension_loaded($m)) {fwrite(STDERR, $m.' missing'); exit(1);} } try { $im = new Imagick(); $im->newImage(8, 8, new ImagickPixel('#123456'), 'png'); $im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); $copy = new Imagick(); $copy->readImageBlob($blob); if ($copy->getImageWidth() !== 8 || $copy->getImageHeight() !== 8) { fwrite(STDERR, 'imagick roundtrip failed'); exit(1); } } catch (Throwable $e) { fwrite(STDERR, $e->getMessage()); exit(1); }"], text=True, capture_output=True, env=runtime_env(version))
+        result = subprocess.run([str(root / f"php/{version}/bin/php"), "-n", "-c", config.name, "-r", "echo PHP_MAJOR_VERSION,'.',PHP_MINOR_VERSION,PHP_EOL; foreach(['pdo_mysql','pdo_pgsql','pdo_sqlite','mbstring','curl','intl','dom','zip','gd','bcmath','redis','imagick','xdebug'] as $m) { if (!extension_loaded($m)) {fwrite(STDERR, $m.' missing'); exit(1);} } if (!function_exists('xdebug_info') || !str_contains((string) ini_get('xdebug.mode'), 'debug') || !str_contains((string) ini_get('xdebug.mode'), 'develop')) { fwrite(STDERR, 'xdebug not active'); exit(1); } try { $im = new Imagick(); $im->newImage(8, 8, new ImagickPixel('#123456'), 'png'); $im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); $copy = new Imagick(); $copy->readImageBlob($blob); if ($copy->getImageWidth() !== 8 || $copy->getImageHeight() !== 8) { fwrite(STDERR, 'imagick roundtrip failed'); exit(1); } } catch (Throwable $e) { fwrite(STDERR, $e->getMessage()); exit(1); }"], text=True, capture_output=True, env=runtime_env(version))
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".php") as script:
+            script.write("<?php xdebug_start_code_coverage(XDEBUG_CC_UNUSED | XDEBUG_CC_DEAD_CODE); $x = 1 + 1; $data = xdebug_get_code_coverage(); exit(isset($data[__FILE__]) ? 0 : 1);\n")
+            script.flush()
+            coverage = subprocess.run([str(root / f"php/{version}/bin/php"), "-n", "-c", config.name, script.name], text=True, capture_output=True, env=runtime_env(version) | {"XDEBUG_MODE": "coverage"})
     assert result.returncode == 0, f"PHP {version} verification failed: {result.stderr.strip() or result.stdout.strip()}"
     assert not result.stderr.strip(), f"PHP {version} emitted startup warnings: {result.stderr.strip()}"
     assert result.stdout.strip() == version, result.stdout
+    assert coverage.returncode == 0, f"PHP {version} Xdebug coverage verification failed: {coverage.stderr.strip() or coverage.stdout.strip()}"
 subprocess.check_call([str(root / "node/bin/node"), str(root / "node/npm/bin/npm-cli.js"), "--version"], env=runtime_env())
 subprocess.check_call([str(root / "node/bin/node"), str(root / "node/npm/bin/npx-cli.js"), "--version"], env=runtime_env())
 print(f"Runtime verified: {manifest['target']}, PHP {', '.join(versions)}")

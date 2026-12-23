@@ -4,6 +4,23 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.9] - 2026-12-23
+
+### Added
+
+- Bundled Xdebug 3.5.3 as a Zend extension in every Linux PHP 8.0–8.5
+  runtime, configured for trigger-based debugging on `127.0.0.1:9003` with
+  `xdebug.mode=debug,develop`. CLI commands, workers and cron inherit project
+  `XDEBUG_*` overrides, PHP-FPM pools forward those overrides and write
+  traces/profiles under the project's state log directory.
+- Runtime verification exercises Xdebug coverage mode on every PHP version,
+  and acceptance checks Xdebug is loaded in both PHP-FPM and the project CLI.
+
+### Fixed
+
+- macOS and Windows native clippy builds no longer report dead-code and
+  unnecessary-wraps diagnostics from the shared database startup helpers.
+
 ## [0.2.8] - 2026-12-23
 
 ### Added

@@ -110,7 +110,7 @@ impl Services<'_> {
             .is_ok_and(|status| status.success()))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(super) fn wait_database_admin(&self, engine: Database) -> Result<()> {
         self.wait_database_admin_until(engine, None, Instant::now() + SERVICE_READY_TIMEOUT)
     }
