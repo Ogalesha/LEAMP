@@ -9,7 +9,7 @@ RUN if command -v apt-get >/dev/null; then \
         nginx apache2 mariadb-server postgresql-18 postgresql-client-18 libpq-dev \
         redis-server libssl-dev libcurl4-openssl-dev libzip-dev libonig-dev \
         libicu-dev libxml2-dev libsqlite3-dev libpng-dev libjpeg-dev libfreetype-dev \
-        libaio1t64 libnuma1 patchelf libx11-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl-dev \
+        libmagickwand-dev imagemagick-7-common libaio1t64 libnuma1 patchelf libx11-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl-dev \
         libegl-dev xdg-utils xvfb weston sway zstd; \
     else \
       pacman -Syu --noconfirm --needed base-devel autoconf bison re2c pkgconf git \
@@ -17,6 +17,7 @@ RUN if command -v apt-get >/dev/null; then \
         nss \
         nginx apache mariadb mariadb-clients postgresql redis openssl libzip patchelf \
         oniguruma icu libxml2 sqlite libpng libjpeg-turbo freetype2 libaio numactl \
+        imagemagick djvulibre libheif libraw libultrahdr libwmf openexr openjpeg2 \
         libx11 libxcursor libxi libxrandr libxinerama libxkbcommon libxkbcommon-x11 wayland mesa xdg-utils xorg-server-xvfb weston sway zstd; \
     fi
 RUN if getent passwd 1000 >/dev/null; then userdel "$(getent passwd 1000 | cut -d: -f1)"; fi && \

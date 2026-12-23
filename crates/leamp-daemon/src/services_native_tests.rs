@@ -1,7 +1,7 @@
 //! Opt-in checks against the bundled Ubuntu runtime, without systemd or root.
 
 use super::*;
-use std::{io::Read as _, os::unix::process::CommandExt as _, process::Child};
+use std::{os::unix::process::CommandExt as _, process::Child};
 
 struct ManagedChild(Child);
 

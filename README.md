@@ -168,11 +168,12 @@ leamp env my-project --format dotenv
 LEAMP leaves source files and existing databases in place; it does not
 import data from another development stack. The Ubuntu and Arch packages
 bundle `phpredis` in every PHP runtime, so Laravel's default
-`REDIS_CLIENT=phpredis` works there. On macOS and Windows, enable the PHP
-`redis` extension provided with your PHP installation, or use
-`predis/predis`. Copy `REDIS_HOST` and `REDIS_PORT` from
-**Show connection settings** into `.env`; LEAMP passes the same values to
-CLI commands and workers.
+`REDIS_CLIENT=phpredis` works there. They also bundle `imagick` with
+ImageMagick 7 libraries, configuration and coders for image processing. On
+macOS and Windows, enable the PHP `redis` and `imagick` extensions provided
+with your PHP installation, or use `predis/predis` for Redis. Copy
+`REDIS_HOST` and `REDIS_PORT` from **Show connection settings** into `.env`;
+LEAMP passes the same values to CLI commands and workers.
 
 ### 4. Start and open
 
@@ -391,7 +392,7 @@ the current worker configuration is kept.
 
 | Tool | What LEAMP provides |
 | --- | --- |
-| **PHP 8.0–8.5** | Per-project CLI and PHP-FPM selection. PHP 8.0 and 8.1 are end-of-life compatibility versions and receive no upstream security fixes; 8.2 is in security-only support until 31 Dec 2026. Use a supported branch for current work. The desktop indicates which versions are included. PHP 8.6 will be added after its stable release. Bundled Linux runtimes include the `redis` (phpredis) extension, and Laravel projects may use `predis/predis` instead. |
+| **PHP 8.0–8.5** | Per-project CLI and PHP-FPM selection. PHP 8.0 and 8.1 are end-of-life compatibility versions and receive no upstream security fixes; 8.2 is in security-only support until 31 Dec 2026. Use a supported branch for current work. The desktop indicates which versions are included. PHP 8.6 will be added after its stable release. Bundled Linux runtimes include the `redis` (phpredis) and `imagick` (ImageMagick 7) extensions with their private libraries, configuration and coder modules, and Laravel projects may use `predis/predis` instead. |
 | **nginx** | Per-project web configuration for a LEMP stack. |
 | **Apache 2.4** | Per-project web configuration for a LAMP stack; can run alongside nginx. |
 | **MariaDB** | Shared local server with a database and credentials for each project; the reference payload uses MariaDB 11.8 LTS. |

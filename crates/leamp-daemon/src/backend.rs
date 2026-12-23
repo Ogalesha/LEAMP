@@ -235,6 +235,96 @@ fn project_unit_name(name: &str) -> Option<&str> {
     Some(unit)
 }
 
+/// Reports whether a transient service unit has already exited.
+///
+/// A failed `systemd-run --collect` unit can disappear or settle into a failed
+/// state while its service is still waiting for a listener. Detecting that
+/// avoids waiting the full readiness timeout for a process that is gone.
+#[must_use]
+pub fn unit_exited(unit: &str) -> bool {
+    #[cfg(test)]
+    {
+        let _ = unit;
+        false
+    }
+    #[cfg(not(test))]
+    {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::unit_exited(unit)
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            let _ = unit;
+            false
+        }
+    }
+}
+
+/// Returns bounded native service-manager state for startup diagnostics.
+#[must_use]
+pub fn unit_diagnostic_state(unit: &str) -> String {
+    #[cfg(test)]
+    {
+        let _ = unit;
+        String::new()
+    }
+    #[cfg(not(test))]
+    {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::diagnostic_state(unit)
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            let _ = unit;
+            String::new()
+        }
+    }
+}
+
+/// Returns the most recent journal lines for a native service unit.
+#[must_use]
+pub fn unit_journal_tail(unit: &str, lines: usize) -> String {
+    #[cfg(test)]
+    {
+        let _ = (unit, lines);
+        String::new()
+    }
+    #[cfg(not(test))]
+    {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            linux::journal_tail(unit, lines)
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            let _ = (unit, lines);
+            String::new()
+        }
+    }
+}
+
+fn systemd_property<'a>(output: &'a str, name: &str) -> Option<&'a str> {
+    output.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == name).then_some(value.trim())
+    })
+}
+
+fn systemd_unit_exited_from_show(output: &str) -> bool {
+    if systemd_property(output, "LoadState") == Some("not-found") {
+        return true;
+    }
+    matches!(
+        systemd_property(output, "ActiveState"),
+        Some("failed" | "inactive" | "dead")
+    ) || matches!(
+        systemd_property(output, "SubState"),
+        Some("failed" | "dead")
+    )
+}
+
 /// Reports whether a managed service is currently running.
 #[must_use]
 pub fn is_active(unit: &str) -> bool {
@@ -297,6 +387,8 @@ pub fn wait_active(unit: &str, service: &str) -> Result<()> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux {
+    #[cfg(not(test))]
+    use super::systemd_unit_exited_from_show;
     use super::{BTreeMap, LeampError, Path, Result, RuntimeLayout};
     use std::{
         ffi::OsString,
@@ -304,6 +396,65 @@ mod linux {
         thread,
         time::Duration,
     };
+
+    #[cfg(not(test))]
+    pub(super) fn unit_exited(unit: &str) -> bool {
+        Command::new("systemctl")
+            .args([
+                "--user",
+                "show",
+                "--property=LoadState",
+                "--property=ActiveState",
+                "--property=SubState",
+                unit,
+            ])
+            .output()
+            .is_ok_and(|output| {
+                output.status.success()
+                    && systemd_unit_exited_from_show(&String::from_utf8_lossy(&output.stdout))
+            })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn diagnostic_state(unit: &str) -> String {
+        Command::new("systemctl")
+            .args([
+                "--user",
+                "show",
+                "--property=LoadState",
+                "--property=ActiveState",
+                "--property=SubState",
+                "--property=Result",
+                "--property=ExecMainCode",
+                "--property=ExecMainStatus",
+                unit,
+            ])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .unwrap_or_default()
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn journal_tail(unit: &str, lines: usize) -> String {
+        Command::new("journalctl")
+            .args([
+                "--user",
+                "-u",
+                unit,
+                "--no-pager",
+                "-o",
+                "short-iso",
+                "-n",
+                &lines.to_string(),
+            ])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .unwrap_or_default()
+    }
 
     pub(super) fn start_or_restart(unit: &str, executable: &Path, args: &[&str]) -> Result<()> {
         // A restart keeps the old transient ExecStart and environment. Recreate
@@ -336,6 +487,9 @@ mod linux {
             command.arg("--property=PrivateTmp=yes");
         }
         command.arg(&library_path);
+        for (key, value) in RuntimeLayout::discover().imagemagick_environment() {
+            command.arg(format!("--setenv={key}={value}"));
+        }
         for key in [
             "XDG_CONFIG_HOME",
             "XDG_DATA_HOME",
@@ -1340,9 +1494,32 @@ mod ownership_tests {
 
 #[cfg(test)]
 mod test_backend_tests {
-    use super::{is_active, project_units, start_or_restart, start_supervised, stop, wait_active};
+    use super::{
+        is_active, project_units, start_or_restart, start_supervised, stop,
+        systemd_unit_exited_from_show, wait_active,
+    };
     use leamp_core::{LeampError, Paths};
     use std::{collections::BTreeMap, path::Path};
+
+    #[test]
+    fn systemd_exit_detection_reads_show_properties() {
+        assert!(systemd_unit_exited_from_show(
+            "LoadState=not-found\nActiveState=inactive\nSubState=dead\n"
+        ));
+        assert!(systemd_unit_exited_from_show(
+            "LoadState=loaded\nActiveState=failed\nSubState=failed\n"
+        ));
+        assert!(systemd_unit_exited_from_show(
+            "LoadState=loaded\nActiveState=inactive\nSubState=dead\n"
+        ));
+        assert!(!systemd_unit_exited_from_show(
+            "LoadState=loaded\nActiveState=active\nSubState=running\n"
+        ));
+        assert!(!systemd_unit_exited_from_show(
+            "LoadState=loaded\nActiveState=activating\nSubState=start\n"
+        ));
+        assert!(!systemd_unit_exited_from_show(""));
+    }
 
     #[test]
     fn unit_tests_use_an_inert_service_backend() {

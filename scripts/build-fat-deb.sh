@@ -24,7 +24,16 @@ for required in \
     node/npm/bin/npx-cli.js \
     php/8.5/bin/php \
     php/8.5/sbin/php-fpm \
+    php/8.5/lib/extensions/imagick.so \
     composer/2/composer.phar \
+    imagemagick/config/colors.xml \
+    imagemagick/config/delegates.xml \
+    imagemagick/config/policy.xml \
+    imagemagick/config/type.xml \
+    imagemagick/modules/coders/png.so \
+    imagemagick/modules/coders/png.la \
+    imagemagick/modules/coders/jpeg.so \
+    imagemagick/modules/coders/jpeg.la \
     mariadb/bin/mariadbd \
     mariadb/bin/mariadb-install-db \
     mariadb/bin/mariadb \

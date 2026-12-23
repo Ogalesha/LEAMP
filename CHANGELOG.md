@@ -4,6 +4,26 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.8] - 2026-12-23
+
+### Added
+
+- Bundled Linux PHP 8.0–8.5 runtimes now include Imagick 3.8.1 built against
+  ImageMagick 7, with isolated ImageMagick configuration, policy, delegates and
+  coder modules bundled in the private runtime. CLI commands, PHP-FPM workers,
+  supervisors and cron jobs receive the matching runtime environment.
+- Runtime verification exercises an actual Imagick PNG-to-JPEG roundtrip and
+  acceptance checks run it through both PHP-FPM and the project CLI for every
+  PHP/web/database combination.
+
+### Fixed
+
+- Shared MariaDB and MySQL startup now clears stale socket and PID endpoints,
+  detects an exited transient service unit immediately instead of waiting for
+  the full readiness timeout, retries once after a bounded failure, disables
+  MySQL's optional X Plugin listener, and reports bounded, credential-redacted
+  unit, journal and database-log diagnostics when startup still fails.
+
 ## [0.2.7] - 2026-12-23
 
 ### Fixed

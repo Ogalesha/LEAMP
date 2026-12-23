@@ -4,7 +4,7 @@
 # are still pending. Confirm the makedepends names on a current Arch
 # host before that build; adjust them here if the archive moved on.
 pkgname=leamp
-pkgver=0.2.7
+pkgver=0.2.8
 pkgrel=1
 pkgdesc="Native LEAMP development environment (self-contained stack)"
 arch=('x86_64')
@@ -16,7 +16,9 @@ depends=('glibc' 'gcc-libs' 'systemd' 'polkit' 'ca-certificates'
          'libcap' 'nss' 'libx11' 'libxcb' 'libxkbcommon' 'wayland' 'libgl'
          'xdg-utils')
 makedepends=('cargo' 'nginx' 'php' 'php-fpm' 'mariadb' 'mariadb-clients'
-              'redis' 'apache' 'nodejs' 'npm' 'php-gd' 'php-intl' 'postgresql' 'python')
+              'redis' 'apache' 'nodejs' 'npm' 'php-gd' 'php-intl' 'postgresql' 'python'
+              'imagemagick' 'djvulibre' 'libheif' 'libraw' 'libultrahdr' 'libwmf'
+              'openexr' 'openjpeg2')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 install=leamp.install

@@ -10,7 +10,7 @@ use std::{
     ffi::OsString,
     fmt::Write as _,
     fs,
-    io::Write as _,
+    io::{Read as _, Seek as _, SeekFrom, Write as _},
     net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -46,6 +46,12 @@ const POSTGRES_PORT: u16 = 33_073;
 const SERVICE_READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Poll interval while waiting for a generated service to become ready.
 const SERVICE_READY_POLL: Duration = Duration::from_millis(100);
+/// Bounded retries for a shared database startup that exited before readiness.
+const DATABASE_START_ATTEMPTS: usize = 2;
+/// Maximum bytes read from a database log for bounded diagnostics.
+const DIAGNOSTIC_LOG_TAIL_BYTES: u64 = 8192;
+/// Maximum characters kept from one diagnostic log line.
+const DIAGNOSTIC_LINE_CHARS: usize = 240;
 
 /// Internal loopback port of a shared database engine.
 #[must_use]
@@ -548,13 +554,20 @@ impl Services<'_> {
         fs::create_dir_all(&dir)?;
         let runtime = self.paths.runtime.join("php").join(version);
         fs::create_dir_all(&runtime)?;
+        let imagemagick_environment = RuntimeLayout::discover().imagemagick_environment();
+        let mut pool_environment = String::new();
+        for (key, value) in &imagemagick_environment {
+            writeln!(pool_environment, "env[{key}] = {value}").map_err(|error| {
+                LeampError::Config(format!("cannot render PHP-FPM pool: {error}"))
+            })?;
+        }
         let mut pools = String::new();
         for project in projects.iter().filter(|p| p.php == version) {
             safe_config_path(&project.path)?;
             let socket = self.php_socket(project);
             let root = project.absolute_document_root()?;
             write!(pools,
-                "[{name}]\nlisten = {socket}\npm = ondemand\npm.max_children = {children}\npm.process_idle_timeout = {idle}s\npm.max_requests = {requests}\nchdir = {root}\ncatch_workers_output = yes\nclear_env = yes\nsecurity.limit_extensions = .php\n\n",
+                "[{name}]\nlisten = {socket}\npm = ondemand\npm.max_children = {children}\npm.process_idle_timeout = {idle}s\npm.max_requests = {requests}\nchdir = {root}\ncatch_workers_output = yes\nclear_env = yes\n{pool_environment}security.limit_extensions = .php\n\n",
                 name = project.name, socket = socket.display(), children = project.resources.fpm_max_children,
                 idle = project.resources.fpm_idle_timeout_seconds, requests = project.resources.fpm_max_requests,
                 root = root.display(),
@@ -721,18 +734,20 @@ impl Services<'_> {
         }
         finish_database_initialization(&data)?;
         let config = self.render_mariadb(&data)?;
-        if is_active("leamp-db-mariadb") && self.database_admin_ready(Database::Mariadb)? {
+        let unit = "leamp-db-mariadb";
+        if is_active(unit) && self.database_admin_ready(Database::Mariadb)? {
             return Ok(());
         }
         let defaults = format!("--defaults-file={}", config.display());
-        Self::start_or_restart("leamp-db-mariadb", &server, &[&defaults])?;
-        wait_for_tcp(MARIADB_PORT, "MariaDB")?;
-        #[cfg(unix)]
-        wait_for_file(
-            &self.paths.runtime.join("services/mariadb.sock"),
-            "MariaDB socket",
-        )?;
-        self.wait_database_admin(Database::Mariadb)
+        self.start_shared_database(
+            Database::Mariadb,
+            unit,
+            &server,
+            &defaults,
+            MARIADB_PORT,
+            "mariadb.sock",
+            "MariaDB",
+        )
     }
 
     pub fn ensure_project_database(&self, project: &Project) -> Result<()> {
@@ -807,18 +822,148 @@ impl Services<'_> {
         }
         finish_database_initialization(&data)?;
         let config = self.render_mysql(&data)?;
-        if is_active("leamp-db-mysql") && self.database_admin_ready(Database::Mysql)? {
+        let unit = "leamp-db-mysql";
+        if is_active(unit) && self.database_admin_ready(Database::Mysql)? {
             return Ok(());
         }
         let defaults = format!("--defaults-file={}", config.display());
-        Self::start_or_restart("leamp-db-mysql", &server, &[&defaults])?;
-        wait_for_tcp(MYSQL_PORT, "MySQL")?;
+        self.start_shared_database(
+            Database::Mysql,
+            unit,
+            &server,
+            &defaults,
+            MYSQL_PORT,
+            "mysql.sock",
+            "MySQL",
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one shared startup loop keeps database readiness behavior and diagnostics identical for MySQL and MariaDB"
+    )]
+    fn start_shared_database(
+        &self,
+        engine: Database,
+        unit: &str,
+        server: &Path,
+        defaults: &str,
+        port: u16,
+        socket_name: &str,
+        label: &str,
+    ) -> Result<()> {
+        let mut attempt = 1;
+        loop {
+            let result = self.start_database_attempt(
+                engine,
+                unit,
+                server,
+                defaults,
+                port,
+                socket_name,
+                label,
+            );
+            if let Err(error) = result {
+                if attempt < DATABASE_START_ATTEMPTS {
+                    tracing::warn!(
+                        database = label,
+                        unit,
+                        attempt,
+                        %error,
+                        "shared database did not become ready; retrying with stale endpoints cleared"
+                    );
+                    attempt += 1;
+                    continue;
+                }
+                return Err(database_start_error(self, engine, unit, error));
+            }
+            return Ok(());
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared database start arguments are forwarded explicitly for one attempt"
+    )]
+    fn start_database_attempt(
+        &self,
+        engine: Database,
+        unit: &str,
+        server: &Path,
+        defaults: &str,
+        port: u16,
+        socket_name: &str,
+        label: &str,
+    ) -> Result<()> {
+        // Stop before removing endpoints so stale files never race a live server.
+        Self::stop(unit)?;
+        self.clear_database_endpoints(engine)?;
+        Self::start_or_restart(unit, server, &[defaults])?;
+        let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+        wait_for_tcp_until(port, label, Some(unit), deadline)?;
         #[cfg(unix)]
-        wait_for_file(
-            &self.paths.runtime.join("services/mysql.sock"),
-            "MySQL socket",
+        wait_for_file_until(
+            &self.paths.runtime.join("services").join(socket_name),
+            &format!("{label} socket"),
+            Some(unit),
+            deadline,
         )?;
-        self.wait_database_admin(Database::Mysql)
+        #[cfg(not(unix))]
+        let _ = socket_name;
+        self.wait_database_admin_until(engine, Some(unit), deadline)
+    }
+
+    #[allow(
+        clippy::unused_self,
+        reason = "cleanup belongs to the shared service API even when non-Unix platforms have no endpoint files"
+    )]
+    fn clear_database_endpoints(&self, engine: Database) -> Result<()> {
+        #[cfg(unix)]
+        {
+            let name = match engine {
+                Database::Mariadb => "mariadb",
+                Database::Mysql => "mysql",
+                _ => return Ok(()),
+            };
+            let directory = self.paths.runtime.join("services");
+            for file in [
+                format!("{name}.sock"),
+                format!("{name}.sock.lock"),
+                format!("{name}.pid"),
+            ] {
+                let path = directory.join(file);
+                match fs::remove_file(&path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return Err(LeampError::Service(format!(
+                            "cannot clear stale database endpoint {}: {error}",
+                            path.display()
+                        )));
+                    }
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = engine;
+        Ok(())
+    }
+
+    fn database_diagnostics(&self, engine: Database, unit: &str) -> String {
+        let log_name = match engine {
+            Database::Mariadb => "mariadb.log",
+            _ => "mysql.log",
+        };
+        let log = read_file_tail(
+            &self.paths.state.join("logs").join(log_name),
+            DIAGNOSTIC_LOG_TAIL_BYTES,
+        );
+        format_database_diagnostics(
+            unit,
+            &backend::unit_diagnostic_state(unit),
+            &backend::unit_journal_tail(unit, 16),
+            &[(log_name, log.as_deref())],
+        )
     }
 
     pub fn ensure_project_mysql_database(&self, project: &Project) -> Result<()> {
@@ -896,7 +1041,7 @@ impl Services<'_> {
         let socket = String::new();
         let (admin_init, _) = self.mysql_admin_files(Database::Mysql)?;
         let config = format!(
-            "[client]\nport={port}\n{socket}[mysqld]\ninit-file=\"{admin_init}\"\ndatadir={data}\n{basedir}port={port}\nbind-address=127.0.0.1\n{socket}pid-file={pid}\nlog-error={log}\nlc-messages-dir={messages}\nmax-connections=40\n{skip_name_resolve}disable-log-bin\nsecure-file-priv={files}\n",
+            "[client]\nport={port}\n{socket}[mysqld]\ninit-file=\"{admin_init}\"\ndatadir={data}\n{basedir}port={port}\nbind-address=127.0.0.1\n{socket}pid-file={pid}\nlog-error={log}\nlc-messages-dir={messages}\nmax-connections=40\nmysqlx=OFF\n{skip_name_resolve}disable-log-bin\nsecure-file-priv={files}\n",
             admin_init = config_path(&admin_init),
             port = MYSQL_PORT,
             data = config_path(data),
@@ -1189,14 +1334,22 @@ impl Services<'_> {
         } else {
             project.supervisor.command[1..].to_vec()
         };
+        let runtime = RuntimeLayout::discover();
+        let mut environment = project.environment.clone();
+        environment.extend(
+            runtime
+                .imagemagick_environment()
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value)),
+        );
         backend::start_supervised(
             &unit,
             &project.name,
             &project.path,
             &executable,
             &worker_args,
-            &RuntimeLayout::discover().library_path(),
-            &project.environment,
+            &runtime.library_path(),
+            &environment,
         )
     }
 
@@ -1565,6 +1718,9 @@ fn check_php_extension(
 ) -> Result<()> {
     let mut command = Command::new(php);
     command.env("LD_LIBRARY_PATH", runtime.library_path());
+    for (key, value) in runtime.imagemagick_environment() {
+        command.env(key, value);
+    }
     if let Some(ini) = ini {
         // PHP processes historical options in order; `-m` must follow the
         // configuration flags or it lists modules before loading php.ini.
@@ -1675,12 +1831,103 @@ fn database_initialization_marker(data: &Path) -> Result<PathBuf> {
     Ok(parent.join(marker))
 }
 
+fn database_start_error(
+    services: &Services<'_>,
+    engine: Database,
+    unit: &str,
+    error: LeampError,
+) -> LeampError {
+    let diagnostics = services.database_diagnostics(engine, unit);
+    if diagnostics.is_empty() {
+        error
+    } else {
+        LeampError::Service(format!("{error}. {diagnostics}"))
+    }
+}
+
+fn read_file_tail(path: &Path, max_bytes: u64) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    if length > max_bytes {
+        file.seek(SeekFrom::Start(length - max_bytes)).ok()?;
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn diagnostic_tail(text: &str, max_lines: usize) -> String {
+    let lines: Vec<String> = text
+        .lines()
+        .map(redact_diagnostic_line)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
+}
+
+fn redact_diagnostic_line(line: &str) -> String {
+    let sanitized: String = line
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
+    let lower = sanitized.to_ascii_lowercase();
+    if ["password", "identified by", "mysql_pwd", "secret"]
+        .iter()
+        .any(|marker| lower.contains(marker))
+    {
+        return "[redacted sensitive log line]".into();
+    }
+    let mut characters = sanitized.chars();
+    let mut excerpt: String = characters.by_ref().take(DIAGNOSTIC_LINE_CHARS).collect();
+    if characters.next().is_some() {
+        excerpt.push_str("...");
+    }
+    excerpt
+}
+
+fn format_database_diagnostics(
+    unit: &str,
+    state: &str,
+    journal: &str,
+    logs: &[(&str, Option<&str>)],
+) -> String {
+    fn section(output: &mut String, label: &str, text: &str, max_lines: usize) {
+        let excerpt = diagnostic_tail(text, max_lines);
+        if !excerpt.is_empty() {
+            let _ = write!(output, "\n{label}:\n{excerpt}");
+        }
+    }
+    let mut output = format!("Startup diagnostics for {unit}:");
+    section(&mut output, "unit state", state, 8);
+    section(&mut output, "journal", journal, 12);
+    for (label, text) in logs {
+        if let Some(text) = text {
+            section(&mut output, label, text, 16);
+        }
+    }
+    output
+}
+
 fn wait_for_tcp(port: u16, service: &str) -> Result<()> {
+    wait_for_tcp_until(port, service, None, Instant::now() + SERVICE_READY_TIMEOUT)
+}
+
+fn wait_for_tcp_until(
+    port: u16,
+    service: &str,
+    unit: Option<&str>,
+    deadline: Instant,
+) -> Result<()> {
     let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-    let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
     loop {
         if TcpStream::connect_timeout(&address.into(), Duration::from_millis(100)).is_ok() {
             return Ok(());
+        }
+        if unit.is_some_and(backend::unit_exited) {
+            return Err(LeampError::Service(format!(
+                "{service} exited before becoming ready on 127.0.0.1:{port}"
+            )));
         }
         if Instant::now() >= deadline {
             break;
@@ -1692,12 +1939,32 @@ fn wait_for_tcp(port: u16, service: &str) -> Result<()> {
     )))
 }
 
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 fn wait_for_file(path: &Path, description: &str) -> Result<()> {
-    let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+    wait_for_file_until(
+        path,
+        description,
+        None,
+        Instant::now() + SERVICE_READY_TIMEOUT,
+    )
+}
+
+#[cfg(unix)]
+fn wait_for_file_until(
+    path: &Path,
+    description: &str,
+    unit: Option<&str>,
+    deadline: Instant,
+) -> Result<()> {
     loop {
         if path.exists() {
             return Ok(());
+        }
+        if unit.is_some_and(backend::unit_exited) {
+            return Err(LeampError::Service(format!(
+                "{description} exited before {} was created",
+                path.display()
+            )));
         }
         if Instant::now() >= deadline {
             break;
@@ -1797,6 +2064,74 @@ mod tests {
         let path = root.join("ready.sock");
         fs::write(&path, b"").unwrap();
         wait_for_file(&path, "test socket").unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_database_cleanup_removes_stale_endpoints() {
+        let (base, paths, _) = fixture();
+        let services = Services { paths: &paths };
+        let endpoints = paths.runtime.join("services");
+        fs::create_dir_all(&endpoints).unwrap();
+        for name in ["mysql.sock", "mysql.sock.lock", "mysql.pid"] {
+            fs::write(endpoints.join(name), b"stale").unwrap();
+        }
+        fs::write(endpoints.join("mysql.live"), b"keep").unwrap();
+        services.clear_database_endpoints(Database::Mysql).unwrap();
+        assert!(!endpoints.join("mysql.sock").exists());
+        assert!(!endpoints.join("mysql.sock.lock").exists());
+        assert!(!endpoints.join("mysql.pid").exists());
+        assert!(endpoints.join("mysql.live").exists());
+        services.clear_database_endpoints(Database::Mysql).unwrap();
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn database_diagnostics_are_bounded_and_redact_credentials() {
+        let state = "LoadState=loaded\nActiveState=failed\nResult=exit-code\nExecMainStatus=1\n";
+        let journal = format!(
+            "line one\nline two\nMYSQL_PWD=super-secret\n{}",
+            "x".repeat(400)
+        );
+        let log = "initializing\nidentified by 'hunter2'\nlast line\n";
+        let diagnostics = format_database_diagnostics(
+            "leamp-db-mysql",
+            state,
+            &journal,
+            &[("mysql.log", Some(log))],
+        );
+        assert!(diagnostics.contains("Startup diagnostics for leamp-db-mysql"));
+        assert!(diagnostics.contains("ActiveState=failed"));
+        assert!(diagnostics.contains("journal:"));
+        assert!(diagnostics.contains("mysql.log:"));
+        assert!(diagnostics.contains("[redacted sensitive log line]"));
+        assert!(diagnostics.contains("last line"));
+        assert!(!diagnostics.contains("super-secret"));
+        assert!(!diagnostics.contains("hunter2"));
+        assert!(diagnostics.contains("..."));
+        let journal_lines = diagnostics
+            .split("journal:\n")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .take_while(|line| !line.ends_with("log:"))
+            .count();
+        assert!(journal_lines <= 12, "{diagnostics}");
+    }
+
+    #[test]
+    fn file_tail_reads_only_the_requested_suffix() {
+        let root = std::env::temp_dir().join(format!("leamp-tail-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("mysql.log");
+        fs::write(&path, b"0123456789abcdef").unwrap();
+        assert_eq!(read_file_tail(&path, 4).as_deref(), Some("cdef"));
+        assert_eq!(
+            read_file_tail(&path, 64).as_deref(),
+            Some("0123456789abcdef")
+        );
+        assert!(read_file_tail(&root.join("missing.log"), 4).is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -2055,6 +2390,7 @@ mod tests {
             "socket={}",
             paths.runtime.join("services/mysql.sock").display()
         )));
+        assert!(text.contains("mysqlx=OFF"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

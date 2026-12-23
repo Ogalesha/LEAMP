@@ -11,6 +11,12 @@ phpredis_version=6.3.0
 phpredis_digest=0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5
 phpredis_archive="$output/redis-$phpredis_version.tgz"
 phpredis_source="$output/phpredis-$phpredis_version"
+imagick_version=3.8.1
+imagick_digest=3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee
+imagick_archive="$output/imagick-$imagick_version.tgz"
+imagick_source="$output/imagick-$imagick_version"
+log_dir="$output/logs"
+mkdir -p "$log_dir"
 if [ ! -f "$phpredis_source/redis-$phpredis_version/config.m4" ]; then
     attempt=1
     while :; do
@@ -37,6 +43,33 @@ PY
     rm -rf "$phpredis_source"
     mkdir -p "$phpredis_source"
     tar -xzf "$phpredis_archive" -C "$phpredis_source"
+fi
+if [ ! -f "$imagick_source/imagick-$imagick_version/config.m4" ]; then
+    attempt=1
+    while :; do
+        if curl --connect-timeout 30 --retry 3 --retry-all-errors --retry-delay 2 \
+            -fsSL -o "$imagick_archive" \
+            "https://pecl.php.net/get/imagick-$imagick_version.tgz"; then
+            break
+        fi
+        if [ "$attempt" -ge 8 ]; then
+            printf 'error: cannot download imagick %s after %d attempts\n' \
+                "$imagick_version" "$attempt" >&2
+            exit 1
+        fi
+        delay=$((attempt * 5))
+        printf 'warning: download of imagick %s failed (attempt %d), retrying in %ds\n' \
+            "$imagick_version" "$attempt" "$delay" >&2
+        sleep "$delay"
+        attempt=$((attempt + 1))
+    done
+    python3 - "$imagick_archive" "$imagick_digest" <<'PY'
+import hashlib, pathlib, sys
+assert hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() == sys.argv[2], 'imagick source checksum mismatch'
+PY
+    rm -rf "$imagick_source"
+    mkdir -p "$imagick_source"
+    tar -xzf "$imagick_archive" -C "$imagick_source"
 fi
 
 build_phpredis() {
@@ -65,6 +98,32 @@ build_phpredis() {
         -r 'exit(extension_loaded("redis") ? 0 : 1);'
 }
 
+build_imagick() {
+    version=$1
+    prefix=$2
+    log_dir=$3
+    extension_dir=$("$prefix/bin/php-config" --extension-dir)
+    [ -f "$extension_dir/imagick.so" ] && return 0
+    build_dir="$output/imagick-build-$version"
+    rm -rf "$build_dir"
+    cp -a "$imagick_source/imagick-$imagick_version" "$build_dir"
+    log="$log_dir/$version-imagick.log"
+    if ! (
+        cd "$build_dir"
+        "$prefix/bin/phpize"
+        ./configure --with-php-config="$prefix/bin/php-config" --with-imagick
+        make -j "${LEAMP_BUILD_JOBS:-${LOCALWEB_BUILD_JOBS:-2}}"
+        make install
+    ) > "$log" 2>&1; then
+        echo "imagick $imagick_version for PHP $version failed; log: $log" >&2
+        tail -n 60 "$log" >&2
+        exit 1
+    fi
+    LD_LIBRARY_PATH="$compat/libxml/lib:$compat/openssl/lib:${LD_LIBRARY_PATH:-}" \
+        "$prefix/bin/php" -n -d "extension_dir=$extension_dir" -d extension=imagick.so \
+        -r 'exit(extension_loaded("imagick") ? 0 : 1);'
+}
+
 host_openssl_major=0
 if command -v pkg-config >/dev/null 2>&1; then
     host_openssl=$(pkg-config --modversion openssl 2>/dev/null || true)
@@ -78,9 +137,13 @@ while read -r version release digest; do
         LD_LIBRARY_PATH="$compat/libxml/lib:$compat/openssl/lib:${LD_LIBRARY_PATH:-}" \
             "$prefix/bin/php" -n -r "exit(PHP_VERSION === '$release' ? 0 : 1);"; then
         extension_dir=$("$prefix/bin/php-config" --extension-dir 2>/dev/null || true)
-        if [ -n "$extension_dir" ] && [ -f "$extension_dir/redis.so" ]; then
+        if [ -n "$extension_dir" ] && [ -f "$extension_dir/redis.so" ] &&
+            [ -f "$extension_dir/imagick.so" ]; then
             continue
         fi
+        build_phpredis "$version" "$prefix" "$log_dir"
+        build_imagick "$version" "$prefix" "$log_dir"
+        continue
     fi
     source_dir="$output/source-$version"
     archive="$output/php-$release.tar.xz"
@@ -108,8 +171,6 @@ assert hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() == sys
 PY
     mkdir -p "$source_dir"
     tar -xJf "$archive" --strip-components=1 -C "$source_dir"
-    log_dir="$output/logs"
-    mkdir -p "$log_dir"
     (
         cd "$source_dir"
         if [ -f Makefile ]; then make clean; fi
@@ -156,6 +217,7 @@ PY
         fi
     )
     build_phpredis "$version" "$prefix" "$log_dir"
+    build_imagick "$version" "$prefix" "$log_dir"
     printf 'https://www.php.net/distributions/php-%s.tar.xz sha256:%s\n' "$release" "$digest" > "$prefix/SOURCE"
     LD_LIBRARY_PATH="$compat/libxml/lib:$compat/openssl/lib:${LD_LIBRARY_PATH:-}" "$prefix/bin/php" -n -r "exit(PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION === '$version' ? 0 : 1);"
 done < "$workspace/packaging/php-sources.txt"

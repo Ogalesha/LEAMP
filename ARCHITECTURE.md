@@ -40,6 +40,10 @@ nginx, Apache, PHP-FPM and database servers are shared. Redis, Mailpit and worke
     postgres/
     redis/
     mailpit/
+    imagemagick/
+      config/
+      modules/coders/
+      modules/filters/
 
 ~/.config/leamp/       human-readable configuration
 ~/.local/share/leamp/  CA, certificates, owned persistent data

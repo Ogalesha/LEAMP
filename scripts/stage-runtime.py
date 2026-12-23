@@ -102,6 +102,62 @@ def dependencies(path):
     return re.findall(r"(?:=>\s+)?(/[^\s()]+)", result.stdout)
 
 
+def stage_imagemagick():
+    """Bundle ImageMagick configuration and loadable coders for ext-imagick."""
+    override = env_value("LEAMP_IMAGEMAGICK_MODULES")
+    modules_source = None
+    if override:
+        candidate = Path(override)
+        if not (candidate / "coders").is_dir():
+            raise RuntimeError(f"LEAMP_IMAGEMAGICK_MODULES is not an ImageMagick modules directory: {candidate}")
+        modules_source = candidate
+    else:
+        bases = []
+        pkg_config = shutil.which("pkg-config")
+        if pkg_config:
+            try:
+                libdir = run(pkg_config, "--variable=libdir", "MagickWand").strip()
+            except subprocess.CalledProcessError:
+                libdir = ""
+            if libdir:
+                bases.append(Path(libdir))
+        bases.extend([Path("/usr/lib"), Path("/usr/lib64"), Path("/usr/lib/x86_64-linux-gnu")])
+        seen = set()
+        for base in bases:
+            if not base.is_dir():
+                continue
+            for root in sorted(base.glob("ImageMagick-*")):
+                if not root.is_dir() or root in seen:
+                    continue
+                seen.add(root)
+                for modules in sorted(root.glob("modules-*")):
+                    if (modules / "coders").is_dir():
+                        modules_source = modules
+                        break
+                if modules_source:
+                    break
+            if modules_source:
+                break
+    if modules_source is None:
+        raise RuntimeError("Cannot locate ImageMagick coder modules; install the ImageMagick development package")
+    # ImageMagick's module loader resolves each coder through its libtool
+    # descriptor (.la); copying only .so leaves every format unavailable.
+    copy_tree(modules_source / "coders", "imagemagick/modules/coders")
+    filters = modules_source / "filters"
+    if filters.is_dir():
+        copy_tree(filters, "imagemagick/modules/filters")
+    else:
+        (OUT / "imagemagick/modules/filters").mkdir(parents=True, exist_ok=True)
+    config = directory("LEAMP_IMAGEMAGICK_CONFIG", "/etc/ImageMagick-7")
+    copied = 0
+    for path in sorted(config.glob("*.xml")):
+        if path.is_file():
+            copy_file(path, f"imagemagick/config/{path.name}")
+            copied += 1
+    if copied == 0:
+        raise RuntimeError(f"No ImageMagick configuration XML files found in {config}")
+
+
 def bundle_libraries():
     # The upstream MySQL archive includes an older OpenSSL 3 build. Use the
     # target host's ABI-compatible OpenSSL 3 for all native components.
@@ -304,7 +360,7 @@ def main():
             copy_tree(Path(extra), f"php/{version}/lib/extensions")
         builtin = {line.lower() for line in run(str(php), "-n", "-m").splitlines()}
         ini = [f"extension_dir={INSTALLED}/php/{version}/lib/extensions", "date.timezone=UTC", "memory_limit=512M", "display_errors=On", "log_errors=On"]
-        for name in "pdo mysqlnd mbstring curl intl dom simplexml xml xmlreader xmlwriter zip gd bcmath sockets sqlite3 pdo_sqlite mysqli pdo_mysql pgsql pdo_pgsql soap igbinary redis exif fileinfo ftp gettext ctype tokenizer iconv calendar posix phar".split():
+        for name in "pdo mysqlnd mbstring curl intl dom simplexml xml xmlreader xmlwriter zip gd bcmath sockets sqlite3 pdo_sqlite mysqli pdo_mysql pgsql pdo_pgsql soap igbinary redis imagick exif fileinfo ftp gettext ctype tokenizer iconv calendar posix phar".split():
             if name not in builtin and (OUT / f"php/{version}/lib/extensions/{name}.so").is_file():
                 ini.append(f"extension={name}.so")
         if "zend opcache" not in builtin and (OUT / f"php/{version}/lib/extensions/opcache.so").is_file():
@@ -321,6 +377,7 @@ def main():
     if not mailpit_version:
         mailpit_version = run(str(mailpit), "--disable-version-check", "version").split()[0]
     component("mailpit", copy_file(mailpit, "mailpit/bin/mailpit"), mailpit_version, "https://github.com/axllent/mailpit")
+    stage_imagemagick()
     bundle_libraries()
     for item in components:
         item["sha256"] = sha(OUT / item.pop("artifact"))

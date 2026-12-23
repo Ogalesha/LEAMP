@@ -110,20 +110,39 @@ impl Services<'_> {
             .is_ok_and(|status| status.success()))
     }
 
+    #[cfg(test)]
     pub(super) fn wait_database_admin(&self, engine: Database) -> Result<()> {
-        let deadline = Instant::now() + SERVICE_READY_TIMEOUT;
+        self.wait_database_admin_until(engine, None, Instant::now() + SERVICE_READY_TIMEOUT)
+    }
+
+    pub(super) fn wait_database_admin_until(
+        &self,
+        engine: Database,
+        unit: Option<&str>,
+        deadline: Instant,
+    ) -> Result<()> {
+        let label = if engine == Database::Mariadb {
+            "MariaDB"
+        } else {
+            "MySQL"
+        };
         loop {
             if self.database_admin_ready(engine)? {
                 return Ok(());
+            }
+            if unit.is_some_and(backend::unit_exited) {
+                return Err(LeampError::Service(format!(
+                    "{label} administrator exited before authentication became ready"
+                )));
             }
             if Instant::now() >= deadline {
                 break;
             }
             thread::sleep(SERVICE_READY_POLL);
         }
-        Err(LeampError::Service(
-            "database administrator authentication did not become ready".into(),
-        ))
+        Err(LeampError::Service(format!(
+            "{label} database administrator authentication did not become ready"
+        )))
     }
 }
 

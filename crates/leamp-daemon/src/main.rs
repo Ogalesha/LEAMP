@@ -2353,6 +2353,9 @@ async fn execute_cron_entry(
         .current_dir(&project.path)
         .envs(&project.environment)
         .env("LD_LIBRARY_PATH", runtime.library_path());
+    for (key, value) in runtime.imagemagick_environment() {
+        command.env(key, value);
+    }
     let output = leamp_core::process::output(&mut command, OUTPUT_CAP).await?;
     let truncated = output.stdout.len() > OUTPUT_CAP || output.stderr.len() > OUTPUT_CAP;
     let code = output.status.code().unwrap_or(-1);
@@ -2491,6 +2494,12 @@ fn execution_spec(state: &State, project: &Project) -> leamp_core::Result<Respon
     let phar = runtime.composer(&project.composer).ok();
     let bundled = php.starts_with(runtime.root());
     let php_ini = services.php_ini(&project.php);
+    let mut environment = project.environment.clone();
+    if bundled {
+        for (key, value) in runtime.imagemagick_environment() {
+            environment.insert(key.to_owned(), value);
+        }
+    }
     Ok(Response::Execution(ExecutionSpec {
         project_path: project.path.clone(),
         project_name: project.name.clone(),
@@ -2501,7 +2510,7 @@ fn execution_spec(state: &State, project: &Project) -> leamp_core::Result<Respon
         shim_dir,
         library_path: bundled.then(|| runtime.library_path()),
         php_ini,
-        environment: project.environment.clone(),
+        environment,
     }))
 }
 
@@ -2845,14 +2854,21 @@ fn php_startup_error(
             config.display()
         ));
     }
-    let output = std::process::Command::new(php)
-        .arg("-n")
-        .arg("-c")
-        .arg(&config)
-        .args(["-r", "exit(0);"])
-        .env("LD_LIBRARY_PATH", runtime.library_path())
-        .output()
-        .map_err(|error| format!("could not start PHP {version}: {error}"))?;
+    let output = {
+        let mut command = std::process::Command::new(php);
+        command
+            .arg("-n")
+            .arg("-c")
+            .arg(&config)
+            .args(["-r", "exit(0);"])
+            .env("LD_LIBRARY_PATH", runtime.library_path());
+        for (key, value) in runtime.imagemagick_environment() {
+            command.env(key, value);
+        }
+        command
+            .output()
+            .map_err(|error| format!("could not start PHP {version}: {error}"))?
+    };
     if output.status.success() && output.stdout.is_empty() && output.stderr.is_empty() {
         return Ok(());
     }

@@ -33,10 +33,19 @@ for relative in \
     postgres/share/postgres.bki \
     mailpit/bin/mailpit \
     redis/bin/redis-server \
-    redis/bin/redis-cli; do
+    redis/bin/redis-cli \
+    imagemagick/config/colors.xml \
+    imagemagick/config/delegates.xml \
+    imagemagick/config/policy.xml \
+    imagemagick/config/type.xml \
+    imagemagick/modules/coders/png.so \
+    imagemagick/modules/coders/png.la \
+    imagemagick/modules/coders/jpeg.so \
+    imagemagick/modules/coders/jpeg.la; do
     install -D -m 0755 /bin/true "$fixture/$relative"
 done
-install -d "$fixture/php/8.5/bin"
+install -d "$fixture/php/8.5/bin" "$fixture/php/8.5/lib/extensions" "$fixture/php/8.5/etc"
+: > "$fixture/php/8.5/lib/extensions/imagick.so"
 cat > "$fixture/php/8.5/bin/php" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = "-n" ] && [ "${2:-}" = "-c" ] && [ "${4:-}" = "-r" ]; then
@@ -47,7 +56,7 @@ exit 1
 EOF
 chmod 0755 "$fixture/php/8.5/bin/php"
 install -d "$fixture/php/8.5/etc"
-printf 'extension_dir=/usr/lib/leamp/runtime/php/8.5/lib/extensions\nextension=redis.so\nzend_extension=opcache.so\n' > "$fixture/php/8.5/etc/php.ini"
+printf 'extension_dir=/usr/lib/leamp/runtime/php/8.5/lib/extensions\nextension=redis.so\nextension=imagick.so\nzend_extension=opcache.so\n' > "$fixture/php/8.5/etc/php.ini"
 python3 - "$fixture" <<'PY'
 import hashlib
 import json
@@ -147,6 +156,10 @@ for installed in \
     ./usr/lib/leamp/leamp-mcp \
     ./usr/lib/leamp/runtime/php/8.5/bin/php \
     ./usr/lib/leamp/runtime/php/8.5/etc/php.ini \
+    ./usr/lib/leamp/runtime/php/8.5/lib/extensions/imagick.so \
+    ./usr/lib/leamp/runtime/imagemagick/config/policy.xml \
+    ./usr/lib/leamp/runtime/imagemagick/modules/coders/png.so \
+    ./usr/lib/leamp/runtime/imagemagick/modules/coders/png.la \
     ./usr/lib/systemd/user/leampd.service \
     ./usr/share/applications/io.leamp.leamp.desktop \
     ./usr/share/polkit-1/actions/io.leamp.helper.policy \

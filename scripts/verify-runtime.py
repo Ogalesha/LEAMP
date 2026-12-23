@@ -24,7 +24,12 @@ def runtime_env(version=None):
     existing = os.environ.get("LD_LIBRARY_PATH")
     if existing:
         paths.append(existing)
-    return os.environ | {"LD_LIBRARY_PATH": ":".join(paths)}
+    return os.environ | {
+        "LD_LIBRARY_PATH": ":".join(paths),
+        "MAGICK_CONFIGURE_PATH": str(root / "imagemagick/config"),
+        "MAGICK_CODER_MODULE_PATH": str(root / "imagemagick/modules/coders"),
+        "MAGICK_FILTER_MODULE_PATH": str(root / "imagemagick/modules/filters"),
+    }
 
 
 def ini_directive(ini, name):
@@ -72,9 +77,9 @@ if args.all_php:
 else:
     versions = [version for version in PHP_VERSIONS if version in bundled_versions]
 assert "8.5" in versions, "The runtime must include PHP 8.5"
-required = ["nginx/sbin/nginx", "apache/bin/apache2", "mariadb/bin/mariadbd", "mariadb/bin/mariadb-install-db", "mariadb/bin/mariadb", "mariadb/bin/mariadb-dump", "mariadb/libexec/mariadbd", "mysql/bin/mysqld", "mysql/bin/mysql", "mysql/bin/mysqldump", "postgres/bin/postgres", "postgres/bin/initdb", "postgres/bin/psql", "postgres/bin/pg_dump", "postgres/bin/pg_restore", "postgres/share/postgres.bki", "redis/bin/redis-server", "redis/bin/redis-cli", "mailpit/bin/mailpit", "node/bin/node", "node/npm/bin/npm-cli.js", "node/npm/bin/npx-cli.js", "composer/2/composer.phar"]
+required = ["nginx/sbin/nginx", "apache/bin/apache2", "mariadb/bin/mariadbd", "mariadb/bin/mariadb-install-db", "mariadb/bin/mariadb", "mariadb/bin/mariadb-dump", "mariadb/libexec/mariadbd", "mysql/bin/mysqld", "mysql/bin/mysql", "mysql/bin/mysqldump", "postgres/bin/postgres", "postgres/bin/initdb", "postgres/bin/psql", "postgres/bin/pg_dump", "postgres/bin/pg_restore", "postgres/share/postgres.bki", "redis/bin/redis-server", "redis/bin/redis-cli", "mailpit/bin/mailpit", "node/bin/node", "node/npm/bin/npm-cli.js", "node/npm/bin/npx-cli.js", "composer/2/composer.phar", "imagemagick/config/colors.xml", "imagemagick/config/delegates.xml", "imagemagick/config/policy.xml", "imagemagick/config/type.xml", "imagemagick/modules/coders/png.so", "imagemagick/modules/coders/png.la", "imagemagick/modules/coders/jpeg.so", "imagemagick/modules/coders/jpeg.la"]
 for version in versions:
-    required.extend([f"php/{version}/bin/php", f"php/{version}/sbin/php-fpm", f"php/{version}/etc/php.ini"])
+    required.extend([f"php/{version}/bin/php", f"php/{version}/sbin/php-fpm", f"php/{version}/etc/php.ini", f"php/{version}/lib/extensions/imagick.so"])
 for path in required:
     assert (root / path).is_file(), f"Missing runtime file: {path}"
 for version in versions:
@@ -89,7 +94,7 @@ for version in versions:
     with tempfile.NamedTemporaryFile(mode="w", suffix=".ini") as config:
         config.write(staged_ini + f"\nextension_dir={root}/php/{version}/lib/extensions\n")
         config.flush()
-        result = subprocess.run([str(root / f"php/{version}/bin/php"), "-n", "-c", config.name, "-r", "echo PHP_MAJOR_VERSION,'.',PHP_MINOR_VERSION,PHP_EOL; foreach(['pdo_mysql','pdo_pgsql','pdo_sqlite','mbstring','curl','intl','dom','zip','gd','bcmath','redis'] as $m) { if (!extension_loaded($m)) {fwrite(STDERR, $m.' missing'); exit(1);} }"], text=True, capture_output=True, env=runtime_env(version))
+        result = subprocess.run([str(root / f"php/{version}/bin/php"), "-n", "-c", config.name, "-r", "echo PHP_MAJOR_VERSION,'.',PHP_MINOR_VERSION,PHP_EOL; foreach(['pdo_mysql','pdo_pgsql','pdo_sqlite','mbstring','curl','intl','dom','zip','gd','bcmath','redis','imagick'] as $m) { if (!extension_loaded($m)) {fwrite(STDERR, $m.' missing'); exit(1);} } try { $im = new Imagick(); $im->newImage(8, 8, new ImagickPixel('#123456'), 'png'); $im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); $copy = new Imagick(); $copy->readImageBlob($blob); if ($copy->getImageWidth() !== 8 || $copy->getImageHeight() !== 8) { fwrite(STDERR, 'imagick roundtrip failed'); exit(1); } } catch (Throwable $e) { fwrite(STDERR, $e->getMessage()); exit(1); }"], text=True, capture_output=True, env=runtime_env(version))
     assert result.returncode == 0, f"PHP {version} verification failed: {result.stderr.strip() or result.stdout.strip()}"
     assert not result.stderr.strip(), f"PHP {version} emitted startup warnings: {result.stderr.strip()}"
     assert result.stdout.strip() == version, result.stdout

@@ -948,6 +948,43 @@ impl RuntimeLayout {
         }
     }
 
+    /// Returns the bundled `ImageMagick` configuration directory.
+    #[must_use]
+    pub fn imagemagick_config_dir(&self) -> PathBuf {
+        self.root.join("imagemagick/config")
+    }
+
+    /// Returns the bundled `ImageMagick` coder module directory.
+    #[must_use]
+    pub fn imagemagick_coder_dir(&self) -> PathBuf {
+        self.root.join("imagemagick/modules/coders")
+    }
+
+    /// Returns the bundled `ImageMagick` filter module directory.
+    #[must_use]
+    pub fn imagemagick_filter_dir(&self) -> PathBuf {
+        self.root.join("imagemagick/modules/filters")
+    }
+
+    /// Returns the environment required to load the bundled `ImageMagick` payload.
+    ///
+    /// Older or host-provided PHP layouts have no bundled `ImageMagick` tree, so
+    /// their environment stays untouched.
+    #[must_use]
+    pub fn imagemagick_environment(&self) -> Vec<(&'static str, String)> {
+        let config = self.imagemagick_config_dir();
+        let coders = self.imagemagick_coder_dir();
+        let filters = self.imagemagick_filter_dir();
+        if !config.is_dir() || !coders.is_dir() || !filters.is_dir() {
+            return Vec::new();
+        }
+        vec![
+            ("MAGICK_CONFIGURE_PATH", config.display().to_string()),
+            ("MAGICK_CODER_MODULE_PATH", coders.display().to_string()),
+            ("MAGICK_FILTER_MODULE_PATH", filters.display().to_string()),
+        ]
+    }
+
     /// Builds the private native-library search path for managed processes.
     #[must_use]
     pub fn library_path(&self) -> String {
@@ -1338,5 +1375,42 @@ mod tests {
         assert_eq!(layout.library_path(), "");
         #[cfg(not(windows))]
         assert!(layout.library_path().starts_with("/opt/leamp-runtime/lib:"));
+    }
+
+    #[test]
+    fn bundled_imagemagick_environment_requires_staged_directories() {
+        let root = std::env::temp_dir().join(format!("lw-magick-env-{}", uuid::Uuid::new_v4()));
+        let layout = RuntimeLayout::from_root(root.clone());
+        assert_eq!(layout.imagemagick_environment().len(), 0);
+        for directory in [
+            layout.imagemagick_config_dir(),
+            layout.imagemagick_coder_dir(),
+            layout.imagemagick_filter_dir(),
+        ] {
+            fs::create_dir_all(directory).unwrap();
+        }
+        let environment = layout.imagemagick_environment();
+        assert_eq!(environment.len(), 3);
+        assert!(environment.contains(&(
+            "MAGICK_CONFIGURE_PATH",
+            root.join("imagemagick/config").display().to_string()
+        )));
+        assert!(
+            environment.contains(&(
+                "MAGICK_CODER_MODULE_PATH",
+                root.join("imagemagick/modules/coders")
+                    .display()
+                    .to_string()
+            ))
+        );
+        assert!(
+            environment.contains(&(
+                "MAGICK_FILTER_MODULE_PATH",
+                root.join("imagemagick/modules/filters")
+                    .display()
+                    .to_string()
+            ))
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 }

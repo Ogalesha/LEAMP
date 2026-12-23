@@ -417,7 +417,21 @@ try:
                     driver = "pgsql" if db == "postgres" else "mysql"
                     dsn = f"{driver}:host={values['DB_HOST']};port={values['DB_PORT']};dbname={values['DB_DATABASE']}"
                 quote = lambda value: "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
-                source = f"<?php $pdo = new PDO({quote(dsn)}, {quote(values.get('DB_USERNAME', ''))}, {quote(values.get('DB_PASSWORD', ''))}); if ($pdo->query('SELECT 1')->fetchColumn() != 1) {{ http_response_code(500); exit('database failed'); }} echo PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' database OK';"
+                source = (
+                    "<?php $pdo = new PDO("
+                    + quote(dsn)
+                    + ", "
+                    + quote(values.get("DB_USERNAME", ""))
+                    + ", "
+                    + quote(values.get("DB_PASSWORD", ""))
+                    + "); "
+                    "if ($pdo->query('SELECT 1')->fetchColumn() != 1) { http_response_code(500); exit('database failed'); } "
+                    "$im = new Imagick(); $im->newImage(8, 8, new ImagickPixel('#123456'), 'png'); "
+                    "$im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); "
+                    "$copy = new Imagick(); $copy->readImageBlob($blob); "
+                    "if ($copy->getImageWidth() !== 8) { http_response_code(500); exit('imagick failed'); } "
+                    "echo PHP_MAJOR_VERSION.'.'.PHP_MINOR_VERSION.' database OK';"
+                )
                 (path / "index.php").write_text(source)
                 request("project_start", {"name": name})
                 body = fetch(f"https://{name}.test")
@@ -459,7 +473,11 @@ try:
                 with socket.create_connection((values["MAIL_HOST"], int(values["MAIL_PORT"])), timeout=5) as smtp:
                     assert smtp.recv(128).startswith(b"220")
                 php_check = (
-                    "if (!extension_loaded('pdo_pgsql') || !extension_loaded('redis')) { fwrite(STDERR, 'required extension missing'); exit(1); } "
+                    "if (!extension_loaded('pdo_pgsql') || !extension_loaded('redis') || !extension_loaded('imagick')) { fwrite(STDERR, 'required extension missing'); exit(1); } "
+                    "$im = new Imagick(); $im->newImage(8, 8, new ImagickPixel('#123456'), 'png'); "
+                    "$im->setImageFormat('jpeg'); $blob = $im->getImageBlob(); "
+                    "$copy = new Imagick(); $copy->readImageBlob($blob); "
+                    "if ($copy->getImageWidth() !== 8) { fwrite(STDERR, 'imagick roundtrip failed'); exit(1); } "
                     "$r = new Redis(); "
                     f"$r->connect('{values['REDIS_HOST']}', {int(values['REDIS_PORT'])}); "
                     "exit($r->ping() ? 0 : 1);"
