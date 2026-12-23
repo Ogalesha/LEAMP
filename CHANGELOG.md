@@ -4,6 +4,15 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6] - 2026-12-23
+
+### Fixed
+
+- Manually dispatched tag builds can now verify their own native workflow
+  checks when the original push-triggered run is unavailable, allowing the
+  tagged release to be published without weakening commit or repository
+  checks.
+
 ## [0.2.5] - 2026-12-22
 
 ### Fixed

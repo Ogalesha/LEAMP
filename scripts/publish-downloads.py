@@ -82,7 +82,10 @@ def release_checks_ready(runs, repository, sha, build_id, current_build=False, s
     trusted = [run for run in runs if (
         run.get("head_sha") == sha
         and (run.get("head_repository") or {}).get("full_name") == repository
-        and run.get("event") == "push"
+        and (run.get("event") == "push"
+             or (current_build and run.get("event") == "workflow_dispatch"
+                 and run.get("id") == build_id
+                 and run.get("path") == REQUIRED_CHECKS[0]))
         and (run.get("head_branch") == "main" or
              (current_build and run.get("id") == build_id and run.get("path") == REQUIRED_CHECKS[0]))
         and type(run.get("id")) is int and run["id"] > 0

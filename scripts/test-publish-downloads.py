@@ -74,6 +74,37 @@ class DownloadsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             publisher.release_checks_ready([native | dict(id=12), mac], REPOSITORY, SHA, 10, True)
 
+    def test_manual_tag_dispatch_can_verify_its_native_run(self):
+        native = self.run_fixture(event="workflow_dispatch", head_branch="v0.2.6",
+                                  status="in_progress", conclusion=None)
+        self.assertTrue(publisher.release_checks_ready(
+            [native], REPOSITORY, SHA, 10, True, native_macos_ok=True))
+        self.assertFalse(publisher.release_checks_ready(
+            [native], REPOSITORY, SHA, 10, False, native_macos_ok=True))
+        other = self.run_fixture(id=11, event="workflow_dispatch", head_branch="v0.2.6")
+        self.assertFalse(publisher.release_checks_ready(
+            [other], REPOSITORY, SHA, 10, True, native_macos_ok=True))
+
+    def test_publication_wait_accepts_manual_tag_dispatch(self):
+        native = self.run_fixture(event="workflow_dispatch", head_branch="v0.2.6",
+                                  status="in_progress", conclusion=None)
+
+        def gh(*args):
+            url = args[1]
+            if "actions/runs?head_sha=" in url:
+                return json.dumps({"workflow_runs": [native]})
+            if "actions/runs/10/jobs" in url:
+                return json.dumps({"jobs": [{"name": "macOS installer (universal)",
+                                             "conclusion": "success"}]})
+            raise AssertionError(args)
+
+        with patch.object(publisher, "gh", side_effect=gh), \
+             patch.dict(publisher.os.environ, {"GITHUB_WORKFLOW": "Native packages and acceptance",
+                                               "GITHUB_RUN_ID": "10"}), \
+             patch.object(publisher.time, "sleep") as sleep:
+            publisher.wait_for_release_checks(REPOSITORY, SHA, 10)
+        sleep.assert_not_called()
+
     def test_missing_macos_smoke_run_requires_native_macos_evidence(self):
         native = self.run_fixture()
         self.assertTrue(publisher.release_checks_ready(
