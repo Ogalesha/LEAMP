@@ -1203,20 +1203,20 @@ impl Lang {
 
     pub fn tray_quit(self) -> &'static str {
         match self {
-            Self::English => "Quit desktop app",
-            Self::Italiano => "Esci",
-            Self::Shqip => "Dil",
-            Self::Spanish => "Salir",
-            Self::French => "Quitter",
-            Self::Portuguese => "Sair",
-            Self::Russian => "Выйти",
-            Self::Polish => "Zakończ",
-            Self::Ukrainian => "Вийти",
-            Self::Turkish => "Çık",
-            Self::Greek => "Έξοδος",
-            Self::Hindi => "बाहर निकलें",
-            Self::Chinese => "退出",
-            Self::Swedish => "Avsluta",
+            Self::English => "Quit and stop LEAMP",
+            Self::Italiano => "Esci e ferma LEAMP",
+            Self::Shqip => "Dil dhe ndalo LEAMP",
+            Self::Spanish => "Salir y detener LEAMP",
+            Self::French => "Quitter et arrêter LEAMP",
+            Self::Portuguese => "Sair e parar o LEAMP",
+            Self::Russian => "Выйти и остановить LEAMP",
+            Self::Polish => "Zakończ i zatrzymaj LEAMP",
+            Self::Ukrainian => "Вийти й зупинити LEAMP",
+            Self::Turkish => "Çık ve LEAMP'i durdur",
+            Self::Greek => "Έξοδος και διακοπή LEAMP",
+            Self::Hindi => "बाहर निकलें और LEAMP बंद करें",
+            Self::Chinese => "退出并停止 LEAMP",
+            Self::Swedish => "Avsluta och stoppa LEAMP",
         }
     }
 

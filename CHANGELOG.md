@@ -4,6 +4,14 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.7] - 2026-12-23
+
+### Fixed
+
+- Quitting from the tray icon now stops every LEAMP project, service and
+  daemon before exiting the desktop app, instead of leaving the service
+  running in the background.
+
 ## [0.2.6] - 2026-12-23
 
 ### Fixed

@@ -307,6 +307,13 @@ enum TrayState {
     Ready(Tray),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrayQuitState {
+    Idle,
+    Pending,
+    ShutdownRequested,
+}
+
 #[derive(Clone)]
 enum Action {
     RefreshStatus,
@@ -497,7 +504,9 @@ struct LeampApp {
     tray: TrayState,
     tray_sender: Sender<TrayCommand>,
     tray_receiver: Receiver<TrayCommand>,
+    tray_quit: TrayQuitState,
     quit_requested: bool,
+    reveal_window: bool,
     center_on_first_frame: bool,
     brand_texture: Option<egui::TextureHandle>,
     logo_texture: Option<egui::TextureHandle>,
@@ -575,7 +584,9 @@ impl LeampApp {
             tray: TrayState::Uninitialized,
             tray_sender,
             tray_receiver,
+            tray_quit: TrayQuitState::Idle,
             quit_requested: false,
+            reveal_window: false,
             center_on_first_frame: false,
             brand_texture: None,
             logo_texture: None,
@@ -995,6 +1006,7 @@ impl LeampApp {
             (_, unexpected) => {
                 if shutdown {
                     self.daemon = self.daemon.after_stop_rejected();
+                    self.abort_tray_quit();
                 }
                 self.notice = Some(Notice::error(
                     self.lang.notice_unexpected(&format!("{unexpected:?}")),
@@ -1020,7 +1032,10 @@ impl LeampApp {
         if matches!(&action, Action::Shutdown) {
             self.daemon = match source {
                 FailureSource::Transport => self.daemon.after_stop_error(),
-                FailureSource::Daemon => self.daemon.after_stop_rejected(),
+                FailureSource::Daemon => {
+                    self.abort_tray_quit();
+                    self.daemon.after_stop_rejected()
+                }
             };
         }
         match action {
@@ -1231,6 +1246,53 @@ impl LeampApp {
         }
         self.daemon = DaemonState::Stopping;
         self.request(Action::Shutdown, Request::Shutdown);
+    }
+
+    /// Stops all LEAMP services and the daemon before exiting from the tray.
+    ///
+    /// Returns `true` once the window can really close instead of hiding.
+    fn advance_tray_quit(&mut self) -> bool {
+        if self.tray_quit == TrayQuitState::Idle {
+            return false;
+        }
+        if self.paths.is_none() {
+            return self.finish_tray_quit();
+        }
+        if self.tray_quit == TrayQuitState::Pending {
+            match self.daemon {
+                DaemonState::Stopped => return self.finish_tray_quit(),
+                DaemonState::SettingUp | DaemonState::Starting | DaemonState::Stopping => {
+                    return false;
+                }
+                DaemonState::Running | DaemonState::Checking | DaemonState::Unavailable => {
+                    if self.requests.foreground_pending() != 0 {
+                        return false;
+                    }
+                    self.tray_quit = TrayQuitState::ShutdownRequested;
+                    self.daemon = DaemonState::Stopping;
+                    self.request(Action::Shutdown, Request::Shutdown);
+                    return false;
+                }
+            }
+        }
+        match self.daemon {
+            DaemonState::Stopped | DaemonState::Unavailable => self.finish_tray_quit(),
+            _ => false,
+        }
+    }
+
+    fn finish_tray_quit(&mut self) -> bool {
+        self.tray_quit = TrayQuitState::Idle;
+        self.quit_requested = true;
+        true
+    }
+
+    fn abort_tray_quit(&mut self) {
+        if self.tray_quit != TrayQuitState::Idle {
+            self.tray_quit = TrayQuitState::Idle;
+            self.quit_requested = false;
+            self.reveal_window = true;
+        }
     }
 
     fn install_ca(&mut self) {
@@ -4262,10 +4324,20 @@ impl eframe::App for LeampApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 TrayCommand::Quit => {
-                    self.quit_requested = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    if self.tray_quit == TrayQuitState::Idle {
+                        self.tray_quit = TrayQuitState::Pending;
+                    }
                 }
             }
+        }
+        if self.reveal_window {
+            self.reveal_window = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        if self.advance_tray_quit() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let close_requested = ctx.input(|input| input.viewport().close_requested());
         if close_requested {
@@ -5451,6 +5523,16 @@ mod tests {
         path
     }
 
+    fn test_paths(label: &str) -> Paths {
+        let root = test_source(label);
+        Paths {
+            config: root.join("config"),
+            data: root.join("data"),
+            state: root.join("state"),
+            runtime: root.join("runtime"),
+        }
+    }
+
     #[test]
     fn window_placement_round_trips() {
         let config = test_source("window-placement");
@@ -5735,6 +5817,95 @@ mod tests {
         app.handle_response(Action::Shutdown, Ok(Response::Message("stopped".into())));
         assert_eq!(app.daemon, DaemonState::Stopped);
         assert!(!app.daemon_online());
+    }
+
+    #[test]
+    fn tray_quit_stops_daemon_before_closing() {
+        let root = test_source("tray-quit");
+        let paths = test_paths("tray-quit-paths");
+        let mut app = LeampApp::state(Some(paths), Lang::English, None);
+        app.daemon = DaemonState::Running;
+        app.tray_quit = TrayQuitState::Pending;
+        assert!(!app.advance_tray_quit());
+        assert_eq!(app.tray_quit, TrayQuitState::ShutdownRequested);
+        assert_eq!(app.daemon, DaemonState::Stopping);
+        assert!(!app.quit_requested);
+
+        app.handle_response(Action::Shutdown, Ok(Response::Message("stopped".into())));
+        assert_eq!(app.daemon, DaemonState::Stopped);
+        assert!(app.advance_tray_quit());
+        assert!(app.quit_requested);
+        assert_eq!(app.tray_quit, TrayQuitState::Idle);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn tray_quit_waits_for_pending_operation_before_shutdown() {
+        let root = test_source("tray-quit-pending");
+        let paths = test_paths("tray-quit-pending-paths");
+        let mut app = LeampApp::state(Some(paths), Lang::English, None);
+        app.daemon = DaemonState::Running;
+        app.tray_quit = TrayQuitState::Pending;
+        let operation = app.requests.begin(None);
+        assert!(!app.advance_tray_quit());
+        assert_eq!(app.tray_quit, TrayQuitState::Pending);
+        assert_eq!(app.daemon, DaemonState::Running);
+        assert!(app.requests.complete(operation));
+        assert!(!app.advance_tray_quit());
+        assert_eq!(app.tray_quit, TrayQuitState::ShutdownRequested);
+        assert_eq!(app.daemon, DaemonState::Stopping);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn tray_quit_waits_for_restoring_daemon_before_shutdown() {
+        let root = test_source("tray-quit-restoring");
+        let paths = test_paths("tray-quit-restoring-paths");
+        let mut app = LeampApp::state(Some(paths), Lang::English, None);
+        app.daemon = DaemonState::Starting;
+        app.tray_quit = TrayQuitState::Pending;
+        assert!(!app.advance_tray_quit());
+        assert_eq!(app.tray_quit, TrayQuitState::Pending);
+        assert_eq!(app.daemon, DaemonState::Starting);
+
+        app.daemon = DaemonState::Running;
+        assert!(!app.advance_tray_quit());
+        assert_eq!(app.tray_quit, TrayQuitState::ShutdownRequested);
+        assert_eq!(app.daemon, DaemonState::Stopping);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejected_tray_quit_reopens_the_window() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.tray_quit = TrayQuitState::ShutdownRequested;
+        app.daemon = DaemonState::Stopping;
+        app.handle_response(
+            Action::Shutdown,
+            Ok(Response::Error {
+                code: "daemon_busy".into(),
+                message: "daemon busy".into(),
+            }),
+        );
+        assert_eq!(app.daemon, DaemonState::Running);
+        assert_eq!(app.tray_quit, TrayQuitState::Idle);
+        assert!(!app.quit_requested);
+        assert!(app.reveal_window);
+    }
+
+    #[test]
+    fn unreachable_tray_shutdown_finishes_quitting() {
+        let root = test_source("tray-quit-unreachable");
+        let paths = test_paths("tray-quit-unreachable-paths");
+        let mut app = LeampApp::state(Some(paths), Lang::English, None);
+        app.tray_quit = TrayQuitState::ShutdownRequested;
+        app.daemon = DaemonState::Stopping;
+        app.handle_response(Action::Shutdown, Err("connection reset".into()));
+        assert_eq!(app.daemon, DaemonState::Unavailable);
+        assert!(app.advance_tray_quit());
+        assert!(app.quit_requested);
+        assert_eq!(app.tray_quit, TrayQuitState::Idle);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
