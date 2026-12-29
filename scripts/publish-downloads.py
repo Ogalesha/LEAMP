@@ -39,6 +39,12 @@ LEGACY_PATTERNS = (
 )
 CURRENT_ASSETS = {alias for _, alias, _ in PACKAGES} | {"SHA256SUMS"}
 REQUIRED_CHECKS = (".github/workflows/native-builds.yml", ".github/workflows/macos-smoke.yml")
+COMMIT_SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+
+
+def valid_sha(value):
+    """Accept Git SHA-1 and SHA-256 object IDs used by GitHub repositories."""
+    return isinstance(value, str) and COMMIT_SHA.fullmatch(value) is not None
 
 
 class NoVerifiedBuild(ValueError):
@@ -62,7 +68,7 @@ def select_run(runs, repository):
         and run.get("path") == ".github/workflows/native-builds.yml"
         and (run.get("head_repository") or {}).get("full_name") == repository
         and type(run.get("id")) is int and run["id"] > 0
-        and re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha", ""))
+        and valid_sha(run.get("head_sha"))
     )]
     if not trusted:
         raise NoVerifiedBuild("No successful main build is available")
@@ -186,7 +192,7 @@ def wait_for_release_checks(repository, sha, build_id):
 
 
 def prepare(source, destination, repository, sha, run_id):
-    if not re.fullmatch(r"[0-9a-f]{40}", sha) or run_id <= 0:
+    if not valid_sha(sha) or run_id <= 0:
         raise ValueError("Invalid build identity")
     files = [path for path in source.rglob("*") if path.is_file()]
     selected = []
@@ -346,8 +352,8 @@ def recover_publication(repository, release):
         return
     transaction = json.loads(gh("api", f"repos/{repository}/releases/assets/{pending['id']}", "-H", "Accept: application/octet-stream"))
     ids = {asset["id"] for asset in release["assets"]}
-    if (not re.fullmatch(r"[0-9a-f]{40}", transaction.get("old_sha", ""))
-            or not re.fullmatch(r"[0-9a-f]{40}", transaction.get("new_sha", ""))
+    if (not valid_sha(transaction.get("old_sha"))
+            or not valid_sha(transaction.get("new_sha"))
             or {a["name"] for a in transaction["new_assets"]} != CURRENT_ASSETS
             or any(item["name"] not in CURRENT_ASSETS or item["id"] not in ids for item in transaction["old_assets"])
             or any(item["name"] not in CURRENT_ASSETS or item["id"] not in ids
@@ -485,7 +491,7 @@ def main():
     else:
         sha = os.environ["BUILD_SHA"]
         build_id = int(os.environ["BUILD_RUN_ID"])
-        if not re.fullmatch(r"[0-9a-f]{40}", sha) or build_id <= 0:
+        if not valid_sha(sha) or build_id <= 0:
             raise ValueError("Invalid build identity")
         wait_for_release_checks(repository, sha, build_id)
         if args.command == "verify":

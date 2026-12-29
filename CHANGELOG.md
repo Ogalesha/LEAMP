@@ -4,6 +4,15 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.14] - 2026-12-29
+
+### Fixed
+
+- Download publication now accepts SHA-256 Git object IDs (64-character
+  commit SHAs) as well as SHA-1 repositories. The `workflow_run` publisher
+  previously rejected the new SHA-256 repository as having no verified main
+  build, leaving the rolling release absent after a successful native build.
+
 ## [0.4.13] - 2026-12-29
 
 ### Fixed

@@ -41,6 +41,14 @@ class DownloadsTest(unittest.TestCase):
                     publisher.select_run([self.run_fixture() | changes], REPOSITORY)
         latest = self.run_fixture(id=11)
         self.assertEqual(publisher.select_run([latest, good], REPOSITORY), latest)
+        sha256 = "c" * 64
+        self.assertTrue(publisher.valid_sha(sha256))
+        self.assertFalse(publisher.valid_sha("c" * 41))
+        self.assertFalse(publisher.valid_sha("c" * 63))
+        self.assertEqual(
+            publisher.select_run([self.run_fixture(id=12, head_sha=sha256)], REPOSITORY)["head_sha"],
+            sha256,
+        )
 
     def test_bootstrap_retains_downloads_until_a_verified_build_exists(self):
         output = io.StringIO()
@@ -214,6 +222,15 @@ class DownloadsTest(unittest.TestCase):
                 self.assertIn(f"/rolling/{name}", notes)
             self.assertIn(SHA, notes)
             self.assertIn("/actions/runs/123", notes)
+
+    def test_sha256_repository_commit_is_accepted_for_preparation(self):
+        sha256 = "d" * 64
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.make_installers(root / "input")
+            notes = publisher.prepare(root / "input", root / "output", REPOSITORY, sha256, 123)
+            self.assertIn(sha256, notes)
+            self.assertTrue((root / "output/SHA256SUMS").is_file())
 
     def run_stable_main(self, *arguments, workspace):
         calls = []
