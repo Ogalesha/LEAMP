@@ -217,7 +217,7 @@ def prepare(source, destination, repository, sha, run_id):
         f"[Passed native build](https://github.com/{repository}/actions/runs/{run_id})\n\n"
         + "\n".join(links)
         + "\n\nThese download URLs stay the same across updates. This is a rolling pre-release; "
-          "versioned stable releases remain available separately. Packages are unsigned. "
+          "versioned stable releases, when published, remain available separately. Packages are unsigned. "
           "Verify downloads with [SHA256SUMS]"
         f"(https://github.com/{repository}/releases/download/rolling/SHA256SUMS).\n"
     )

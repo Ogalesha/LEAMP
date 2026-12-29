@@ -88,7 +88,7 @@ can use.
   clients.
 - **Native packages on four platforms** — Ubuntu 26.04 amd64, Arch/Omarchy,
   universal macOS and portable Windows builds with native service managers,
-  CA trust integration and CI acceptance.
+  CA trust integration and automated CI checks.
 
 ## The words used in this README
 
@@ -128,10 +128,11 @@ Download the latest verified build from the
 - [macOS `.pkg`](../../releases/download/rolling/leamp-macos-universal.pkg)
 - [Windows `.zip`](../../releases/download/rolling/leamp-windows-x86_64.zip)
 
-These links always point to the latest successful `main` build for all four
-platforms. The release notes list its version, source commit and checksums.
-Builds are published after testing, so a push may take time to appear there.
-[Stable releases](../../releases/latest) are separate snapshots.
+These links point to the rolling pre-release for the latest verified build
+of `main` on all four platforms. The release notes list its version and source
+commit and link to `SHA256SUMS`. Builds are published only after the native
+checks pass, so a freshly pushed commit can take time to appear. Tagged
+releases, when published, are separate snapshots.
 
 ```bash
 sudo apt install ./leamp-ubuntu-amd64.deb           # Ubuntu
@@ -176,10 +177,12 @@ Setup creates the user configuration, database, certificate and log
 directories, generates the development CA, registers the paths with the
 privileged helper and installs the user service units. It also installs the
 **shell integration** described below, so a normal terminal will use each
-project's PHP, Composer, Node.js and npm versions. The platform may ask for
-authorization while setup registers paths with the privileged helper;
-trusting the CA and changing `/etc/hosts` use the same normal authorization
-prompt.
+project's PHP, Composer, Node.js and npm versions. Login autostart is enabled
+by default on macOS and starts disabled on Ubuntu, Arch/Omarchy and Windows;
+control it with `leamp autostart enable` or `leamp autostart disable`. The
+platform may ask for authorization while setup registers paths with the
+privileged helper; trusting the CA and changing `/etc/hosts` use the same
+normal authorization prompt.
 
 If you do not want setup to touch your shell startup file or user `PATH`:
 
@@ -795,9 +798,10 @@ Their functional data (settings, project environment and URLs) is available
 through the tools above.
 
 The desktop **Settings → AI assistants** view shows the resolved
-`leamp-mcp` path and copies the configuration below. The
-**Environment** card next to it shows the domain defaults and configuration
-folder.
+`leamp-mcp` path and copies an MCP configuration whose `command` uses that
+resolved path, so portable Windows extracts and macOS installs work without
+editing `PATH`. When `leamp-mcp` is already on `PATH`, the configuration uses
+the command name:
 
 ```json
 {
@@ -840,8 +844,7 @@ domain and project-file problems. Common checks:
 
 ## Validation status
 
-The earlier Ubuntu/PHP 8.5 package has passed live stack and removal tests.
-The expanded stack and platform ports are checked by
+The current package is checked by
 [Native packages and acceptance](../../actions/workflows/native-builds.yml).
 For the source revision you are installing, check that its platform job
 passed. Arch CI covers the base used by Omarchy; an Omarchy desktop session
@@ -858,9 +861,10 @@ also run the workspace regression suite on native runners; Windows runs core
 and daemon regressions under Wine too. The workspace suites cover all 14
 interface languages, per-engine database concurrency, persisted restore
 failures and pending host-sync restarts, clean-shutdown purge gating and
-per-file port reconciliation. These checks do not replace native web-stack acceptance on
-macOS and Windows. Tagged versions and the rolling pre-release publish the
-same files as public release assets.
+per-file port reconciliation. These checks do not replace native web-stack
+acceptance on macOS and Windows. A pushed version tag publishes the same
+verified files as a stable release; `main` publishes them as the rolling
+pre-release.
 
 ## Remove LEAMP
 

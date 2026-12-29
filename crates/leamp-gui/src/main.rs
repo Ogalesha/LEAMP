@@ -2004,6 +2004,7 @@ impl LeampApp {
                     });
                 });
                 ui.add_space(12.0);
+                let configuration = mcp_configuration(self.mcp_path.as_deref());
                 egui::Frame::NONE
                     .fill(SURFACE_MUTED)
                     .stroke(Stroke::new(1.0, BORDER))
@@ -2012,7 +2013,7 @@ impl LeampApp {
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.label(
-                            RichText::new(mcp_configuration())
+                            RichText::new(&configuration)
                                 .monospace()
                                 .size(MONO_SIZE)
                                 .color(INK),
@@ -2025,7 +2026,7 @@ impl LeampApp {
                     .show(ui)
                     .clicked()
                 {
-                    ui.ctx().copy_text(mcp_configuration().to_owned());
+                    ui.ctx().copy_text(configuration);
                     self.notice = Some(Notice::success(lang.settings_copied()));
                 }
             });
@@ -6036,8 +6037,12 @@ fn find_program(name: &str) -> Option<PathBuf> {
     })
 }
 
-fn mcp_configuration() -> &'static str {
-    "{\n  \"mcpServers\": {\n    \"leamp\": {\n      \"command\": \"leamp-mcp\"\n    }\n  }\n}"
+fn mcp_configuration(path: Option<&Path>) -> String {
+    let command = path.map_or_else(|| "leamp-mcp".to_owned(), |path| path.display().to_string());
+    let command = serde_json::to_string(&command).unwrap_or_else(|_| "\"leamp-mcp\"".into());
+    format!(
+        "{{\n  \"mcpServers\": {{\n    \"leamp\": {{\n      \"command\": {command}\n    }}\n  }}\n}}"
+    )
 }
 
 fn nonempty(value: &str) -> Option<String> {
@@ -6121,6 +6126,19 @@ fn database_result_message(result: &DatabaseOperationResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_configuration_uses_the_resolved_binary_path() {
+        assert!(mcp_configuration(None).contains("\"command\": \"leamp-mcp\""));
+        let unix = mcp_configuration(Some(Path::new("/opt/LEAMP/leamp-mcp")));
+        assert!(unix.contains("\"command\": \"/opt/LEAMP/leamp-mcp\""));
+        let windows = mcp_configuration(Some(Path::new(r"C:\Tools\LEAMP\leamp-mcp.exe")));
+        let parsed: serde_json::Value = serde_json::from_str(&windows).unwrap();
+        assert_eq!(
+            parsed["mcpServers"]["leamp"]["command"],
+            r"C:\Tools\LEAMP\leamp-mcp.exe"
+        );
+    }
 
     #[test]
     fn selecting_folder_derives_project_fields() {

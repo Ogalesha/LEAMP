@@ -87,8 +87,8 @@ rm -rf -- \
     "/Library/Application Support/LocalWeb"
 
 # 6. Remove installed files, system state and receipts.
-rm -f -- "$PREFIX/bin/leamp" "$PREFIX/bin/leamp-uninstall" \
-    "$PREFIX/bin/localweb" "$PREFIX/bin/localweb-uninstall"
+rm -f -- "$PREFIX/bin/leamp" "$PREFIX/bin/leamp-mcp" "$PREFIX/bin/leamp-uninstall" \
+    "$PREFIX/bin/localweb" "$PREFIX/bin/localweb-mcp" "$PREFIX/bin/localweb-uninstall"
 rm -rf -- \
     "$LIBEXEC" "$VARDIR" "$LOGDIR" \
     "$LEGACY_LIBEXEC" "$LEGACY_VARDIR" "$LEGACY_LOGDIR" \

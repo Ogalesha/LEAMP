@@ -4,6 +4,24 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.12] - 2026-12-29
+
+### Fixed
+
+- README no longer links to a nonexistent stable-release page; download links
+  now describe the rolling pre-release for the latest verified `main` build
+  and its version, source commit and `SHA256SUMS`.
+- Guidance now matches the current app: login autostart defaults, MCP
+  configuration using the resolved `leamp-mcp` path, and validation status for
+  the current package.
+- The macOS installer now exposes `leamp-mcp` in `/usr/local/bin`, and the
+  uninstaller removes it.
+- The desktop AI-assistant configuration uses the resolved `leamp-mcp` binary
+  path, with JSON escaping, so portable Windows extracts and macOS installs
+  work without editing `PATH`.
+- Rolling release notes state that stable releases remain separately available
+  only when published.
+
 ## [0.4.11] - 2026-12-29
 
 ### Removed

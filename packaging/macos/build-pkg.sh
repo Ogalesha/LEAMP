@@ -45,6 +45,7 @@ for binary in leamp leampd leamp-gateway leamp-helper leamp-mcp; do
     install -m 0755 "$bin_dir/$binary" "$stage/usr/local/libexec/leamp/$binary"
 done
 ln -s ../libexec/leamp/leamp "$stage/usr/local/bin/leamp"
+ln -s ../libexec/leamp/leamp-mcp "$stage/usr/local/bin/leamp-mcp"
 install -m 0755 "$workspace/packaging/macos/uninstall.sh" "$stage/usr/local/bin/leamp-uninstall"
 
 app="$stage/Applications/LEAMP.app"
@@ -102,6 +103,11 @@ pkgbuild \
 pkgutil --payload-files "$workspace/dist/leamp-$version-macos-universal.pkg" |
     grep -q "Applications/LEAMP.app/Contents/MacOS/leamp-gui" || {
     echo "the package payload is missing the LEAMP.app GUI" >&2
+    exit 1
+}
+pkgutil --payload-files "$workspace/dist/leamp-$version-macos-universal.pkg" |
+    grep -q "usr/local/bin/leamp-mcp" || {
+    echo "the package payload is missing the leamp-mcp command symlink" >&2
     exit 1
 }
 
