@@ -141,7 +141,7 @@ jobs:
 
   macos-package:
     name: macOS installer (universal)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7.0.1

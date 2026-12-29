@@ -4,6 +4,16 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.13] - 2026-12-29
+
+### Fixed
+
+- The macOS installer and macOS smoke workflows now use the available
+  `macos-15-intel` GitHub-hosted runner pool instead of the capacity-limited
+  arm64 pool. This prevents runner-acquisition cancellations from blocking the
+  universal macOS build and rolling downloads. The installer still builds and
+  lipo-combines both `aarch64-apple-darwin` and `x86_64-apple-darwin` binaries.
+
 ## [0.4.12] - 2026-12-29
 
 ### Fixed
