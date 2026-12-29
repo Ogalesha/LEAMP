@@ -1,0 +1,52 @@
+# Maintainer: LEAMP <maintainers@leamp.invalid>
+# LEAMP on Arch Linux (and Arch-based systems such as Omarchy).
+# Status: definition only — the first Arch-host build and acceptance run
+# are still pending. Confirm the makedepends names on a current Arch
+# host before that build; adjust them here if the archive moved on.
+pkgname=leamp
+pkgver=0.4.11
+pkgrel=1
+pkgdesc="Native LEAMP development environment (self-contained stack)"
+arch=('x86_64')
+url="https://github.com/Ogalesha/LEAMP"
+license=('MIT')
+replaces=('localweb')
+conflicts=('localweb')
+depends=('glibc' 'gcc-libs' 'systemd' 'polkit' 'ca-certificates'
+         'libcap' 'nss' 'libx11' 'libxcb' 'libxkbcommon' 'wayland' 'libgl'
+         'xdg-utils')
+makedepends=('cargo' 'nginx' 'php' 'php-fpm' 'mariadb' 'mariadb-clients'
+              'redis' 'apache' 'nodejs' 'npm' 'php-gd' 'php-intl' 'postgresql' 'python'
+              'imagemagick' 'djvulibre' 'libheif' 'libraw' 'libultrahdr' 'libwmf'
+              'openexr' 'openjpeg2')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+install=leamp.install
+
+build() {
+  cd "LEAMP-$pkgver"
+  : "${COMPOSER_PHAR:?Set COMPOSER_PHAR to a verified official Composer 2 PHAR}"
+  : "${COMPOSER_SHA256:?Set COMPOSER_SHA256 to the published Composer SHA-256 digest}"
+  : "${MAILPIT_BIN:?Set MAILPIT_BIN to a verified official Mailpit binary}"
+  : "${MAILPIT_SHA256:?Set MAILPIT_SHA256 to the expected checksum}"
+  SOURCE_DATE_EPOCH=0 sh ./scripts/stage-runtime.sh
+  cargo build --manifest-path Cargo.toml --workspace --release --locked
+}
+
+package() {
+  cd "LEAMP-$pkgver"
+  install -d "$pkgdir/usr/bin" "$pkgdir/usr/lib/leamp" \
+    "$pkgdir/usr/lib/systemd/user" "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons" \
+    "$pkgdir/usr/share/polkit-1/actions" "$pkgdir/usr/share/doc/leamp"
+  for binary in leamp leampd leamp-gateway leamp-helper leamp-gui leamp-mcp; do
+    install -m 0755 "target/release/$binary" "$pkgdir/usr/lib/leamp/$binary"
+    ln -s "../lib/leamp/$binary" "$pkgdir/usr/bin/$binary"
+  done
+  cp -a packaging/runtime-root "$pkgdir/usr/lib/leamp/runtime"
+  install -m 0644 packaging/systemd/leampd.service "$pkgdir/usr/lib/systemd/user/leampd.service"
+  install -m 0644 packaging/polkit/io.leamp.helper.policy "$pkgdir/usr/share/polkit-1/actions/io.leamp.helper.policy"
+  install -m 0644 packaging/desktop/io.leamp.leamp.desktop "$pkgdir/usr/share/applications/io.leamp.leamp.desktop"
+  sh scripts/install-hicolor-icons.sh assets/brand "$pkgdir/usr/share/icons/hicolor"
+  install -m 0644 README.md ARCHITECTURE.md SECURITY.md "$pkgdir/usr/share/doc/leamp/"
+}

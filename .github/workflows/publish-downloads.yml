@@ -1,0 +1,89 @@
+name: Publish latest downloads
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - scripts/publish-downloads.py
+      - scripts/sync-stable-release.py
+      - scripts/test-publish-downloads.py
+      - .github/workflows/publish-downloads.yml
+  workflow_run:
+    workflows: [Native packages and acceptance, macOS smoke]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-latest-downloads
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       (github.event.workflow_run.path != '.github/workflows/macos-smoke.yml' ||
+        github.event.workflow_run.run_attempt > 1))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Test publication rules
+        run: python3 scripts/test-publish-downloads.py
+      - name: Select the latest successful main build
+        id: build
+        run: python3 scripts/publish-downloads.py select
+      - uses: actions/download-artifact@v8.0.2
+        if: steps.build.outputs.run_id != ''
+        with:
+          name: leamp-ubuntu-amd64
+          path: release-files/ubuntu
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8.0.2
+        if: steps.build.outputs.run_id != ''
+        with:
+          name: leamp-arch-omarchy-amd64
+          path: release-files/arch
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8.0.2
+        if: steps.build.outputs.run_id != ''
+        with:
+          name: leamp-macos-universal
+          path: release-files/macos
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8.0.2
+        if: steps.build.outputs.run_id != ''
+        with:
+          name: leamp-windows-amd64
+          path: release-files/windows
+          run-id: ${{ steps.build.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Publish fixed download URLs and checksums
+        if: steps.build.outputs.run_id != ''
+        env:
+          BUILD_SHA: ${{ steps.build.outputs.sha }}
+          BUILD_RUN_ID: ${{ steps.build.outputs.run_id }}
+        run: python3 scripts/publish-downloads.py publish
+      - name: Normalize rolling release title
+        if: steps.build.outputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit rolling --repo "$GITHUB_REPOSITORY" --title "LEAMP — latest verified build"
+      - name: Synchronize stable release branding
+        if: steps.build.outputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/sync-stable-release.py --source release-files --notes CHANGELOG.md
