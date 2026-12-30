@@ -8,8 +8,7 @@
 databases, **P**HP: a **native local development environment for PHP
 applications**. Same letters as LAMP, different emphasis — one project's
 environment on your computer, with nginx or Apache and MariaDB, MySQL,
-PostgreSQL or SQLite chosen per project. See [leamp.net](https://leamp.net/)
-for the website and release downloads.
+PostgreSQL or SQLite chosen per project.
 
 It runs directly on your computer and starts the services a project needs:
 PHP-FPM, nginx or Apache, MariaDB, MySQL, PostgreSQL or SQLite, Redis,
