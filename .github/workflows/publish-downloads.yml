@@ -6,7 +6,6 @@ on:
     paths:
       - README.md
       - scripts/publish-downloads.py
-      - scripts/sync-stable-release.py
       - scripts/test-publish-downloads.py
       - .github/workflows/publish-downloads.yml
   workflow_run:
@@ -82,8 +81,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit rolling --repo "$GITHUB_REPOSITORY" --title "LEAMP — latest verified build"
-      - name: Synchronize stable release branding
-        if: steps.build.outputs.run_id != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/sync-stable-release.py --source release-files --notes CHANGELOG.md

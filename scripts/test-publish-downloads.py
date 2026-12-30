@@ -261,6 +261,14 @@ class DownloadsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stable.detect_version(mixed)
 
+    def test_only_the_tag_release_job_publishes_stable_releases(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        publish = (workflows / "publish-downloads.yml").read_text()
+        native = (workflows / "native-builds.yml").read_text()
+        self.assertNotIn("sync-stable-release", publish)
+        self.assertIn("sync-stable-release.py --version", native)
+        self.assertIn("--create", native)
+
     def test_stable_sync_uses_artifact_version_when_workspace_matches(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

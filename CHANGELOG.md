@@ -4,6 +4,18 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.22] - 2026-12-30
+
+### Fixed
+
+- Removed the redundant stable-release synchronization from the `main`
+  download publication workflow. Stable releases are created and normalized
+  only by the tag build release job, eliminating a concurrent-upload race
+  where both jobs rewrote the same `v0.4.21` release assets and the tag
+  release job failed while the publisher completed it later.
+- Added a workflow regression test ensuring stable release publication stays
+  owned by the tag release job.
+
 ## [0.4.21] - 2026-12-30
 
 ### Fixed
