@@ -431,7 +431,7 @@ mod tests {
         let tools = reply["result"]["tools"]
             .as_array()
             .expect("tools is an array");
-        assert_eq!(tools.len(), 34);
+        assert_eq!(tools.len(), 37);
         assert!(
             tools
                 .iter()

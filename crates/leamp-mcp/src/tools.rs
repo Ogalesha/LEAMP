@@ -460,6 +460,25 @@ pub(crate) fn definitions() -> Value {
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
+            "name": "leamp_ca_repair",
+            "description": "Repair invalid or incomplete LEAMP HTTPS certificate files: revoke old trust, archive the broken material, create a new certificate authority and install it. Requires LEAMP to be stopped and administrator approval.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "leamp_ca_remove",
+            "description": "Remove LEAMP's HTTPS certificate trust from the system and browser stores. Certificate files stay on disk. Requires confirm: true.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true to acknowledge removing HTTPS certificate trust",
+                    },
+                },
+                "required": ["confirm"],
+            },
+        },
+        {
             "name": "leamp_hosts_sync",
             "description": "Sync project domains in the system hosts file. Requires administrator approval.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -686,6 +705,23 @@ pub(crate) fn definitions() -> Value {
                 },
             },
         },
+        {
+            "name": "leamp_data_purge",
+            "description": "Permanently delete this account's LEAMP configuration, data, state and runtime directories. Refuses while LEAMP is running or after an unclean shutdown. Use dry_run: true to inspect what would be deleted without deleting anything; actual deletion requires confirm: true.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "dry_run": {
+                        "type": "boolean",
+                        "description": "List the directories and sizes that would be deleted without deleting anything. Default: false",
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true to permanently delete data when dry_run is false",
+                    },
+                },
+            },
+        },
     ])
 }
 
@@ -711,6 +747,8 @@ pub(crate) async fn call(name: &str, arguments: &Value) -> Result<String, String
         "leamp_project_exec" => project_exec(arguments).await,
         "leamp_ca_status" => ca_status().await,
         "leamp_ca_install" => ca_install().await,
+        "leamp_ca_repair" => ca_repair().await,
+        "leamp_ca_remove" => ca_remove(arguments).await,
         "leamp_hosts_sync" => hosts_sync().await,
         "leamp_login_autostart" => login_autostart(arguments).await,
         "leamp_shell_integration_status" => shell_integration_status().await,
@@ -726,6 +764,7 @@ pub(crate) async fn call(name: &str, arguments: &Value) -> Result<String, String
         "leamp_xdebug" => xdebug(arguments).await,
         "leamp_cms_connection" => cms_connection(arguments).await,
         "leamp_logs" => logs(arguments),
+        "leamp_data_purge" => data_purge(arguments).await,
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -1277,6 +1316,19 @@ async fn ca_install() -> Result<String, String> {
     Ok(copy::HTTPS_TRUSTED.to_owned())
 }
 
+/// Repairs an invalid or incomplete CA and installs the regenerated trust.
+async fn ca_repair() -> Result<String, String> {
+    let output = run_cli_output(&["ca", "repair"], ACTION_TIMEOUT).await?;
+    render_cli_output(&output)
+}
+
+/// Removes LEAMP's HTTPS certificate trust after explicit confirmation.
+async fn ca_remove(arguments: &Value) -> Result<String, String> {
+    require_confirm(arguments)?;
+    let output = run_cli_output(&["ca", "remove"], ACTION_TIMEOUT).await?;
+    render_cli_output(&output)
+}
+
 /// Rewrites the managed hosts block with every project hostname.
 async fn hosts_sync() -> Result<String, String> {
     let paths = paths()?;
@@ -1757,6 +1809,23 @@ fn logs(arguments: &Value) -> Result<String, String> {
     ))
 }
 
+/// Deletes this account's LEAMP directories through the same guarded CLI path.
+async fn data_purge(arguments: &Value) -> Result<String, String> {
+    let arguments = data_purge_arguments(arguments)?;
+    let output = run_cli_output(&arguments, ACTION_TIMEOUT).await?;
+    render_cli_output(&output)
+}
+
+/// Validates `leamp_data_purge` mode flags before touching the CLI.
+fn data_purge_arguments(arguments: &Value) -> Result<Vec<&'static str>, String> {
+    if optional_bool(arguments, "dry_run", false)? {
+        Ok(vec!["data", "purge", "--dry-run"])
+    } else {
+        require_confirm(arguments)?;
+        Ok(vec!["data", "purge", "--yes"])
+    }
+}
+
 /// Enables, disables, toggles, or reports Xdebug for one project.
 async fn xdebug(arguments: &Value) -> Result<String, String> {
     let project = required_string(arguments, "project")?;
@@ -2043,7 +2112,7 @@ mod tests {
     fn definitions_cover_every_documented_tool() {
         let tools = definitions();
         let tools = tools.as_array().expect("definitions is an array");
-        assert_eq!(tools.len(), 34);
+        assert_eq!(tools.len(), 37);
         let find = |name: &str| {
             tools
                 .iter()
@@ -2072,6 +2141,9 @@ mod tests {
             "leamp_shell_integration_remove",
             "leamp_xdebug",
             "leamp_cms_connection",
+            "leamp_ca_repair",
+            "leamp_ca_remove",
+            "leamp_data_purge",
         ] {
             find(name);
         }
@@ -2091,6 +2163,7 @@ mod tests {
             "leamp_daemon_shutdown",
             "leamp_project_remove",
             "leamp_shell_integration_remove",
+            "leamp_ca_remove",
         ] {
             assert_eq!(
                 find(name)["inputSchema"]["properties"]["confirm"]["type"],
@@ -2513,6 +2586,24 @@ mod tests {
                 > STARTUP_SILENCE_TIMEOUT
                     .checked_sub(Duration::from_secs(1))
                     .unwrap()
+        );
+    }
+
+    #[test]
+    fn data_purge_requires_confirmation_except_for_dry_runs() {
+        assert_eq!(
+            data_purge_arguments(&json!({ "dry_run": true })).unwrap(),
+            ["data", "purge", "--dry-run"]
+        );
+        assert!(
+            data_purge_arguments(&json!({}))
+                .unwrap_err()
+                .contains("confirm"),
+            "actual purge must require confirm: true"
+        );
+        assert_eq!(
+            data_purge_arguments(&json!({ "confirm": true })).unwrap(),
+            ["data", "purge", "--yes"]
         );
     }
 

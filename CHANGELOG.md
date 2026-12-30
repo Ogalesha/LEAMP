@@ -4,6 +4,23 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.19] - 2026-12-30
+
+### Added
+
+- MCP tools `leamp_ca_repair`, `leamp_ca_remove` and `leamp_data_purge` close
+  the remaining CLI parity gaps: certificate repair and trust removal plus
+  account data purge (with `dry_run` preview and explicit `confirm` for
+  deletion). The README now lists all 37 tools and their safety requirements.
+
+### Fixed
+
+- The project **Open** action (and Mailpit) now launches the default browser
+  from a background thread with fallbacks for Linux desktops (`xdg-open`,
+  `gio open`, and XFCE `exo-open --launch WebBrowser`). If every launcher
+  fails, the desktop app shows an error toast instead of failing silently.
+  URL selection and launcher fallbacks are covered by regression tests.
+
 ## [0.4.18] - 2026-12-30
 
 ### Fixed

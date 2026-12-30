@@ -24,7 +24,7 @@ use std::{
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::mpsc::{self, Receiver, Sender},
     thread,
     time::{Duration, Instant},
@@ -463,6 +463,7 @@ enum GuiEvent {
         action: Action,
         result: Result<String, String>,
     },
+    BrowserError(String),
 }
 
 #[expect(
@@ -873,6 +874,10 @@ impl LeampApp {
             let (ticket, action) = match &event {
                 GuiEvent::Response { ticket, action, .. }
                 | GuiEvent::Command { ticket, action, .. } => (*ticket, action.clone()),
+                GuiEvent::BrowserError(error) => {
+                    self.notice = Some(Notice::error(self.lang.notice_browser(error)));
+                    continue;
+                }
             };
             match self.requests.complete_ticket(ticket) {
                 requests::Completion::Ignored | requests::Completion::Replaced => continue,
@@ -895,6 +900,7 @@ impl LeampApp {
             match event {
                 GuiEvent::Response { action, result, .. } => self.handle_response(action, *result),
                 GuiEvent::Command { action, result, .. } => self.handle_command(action, result),
+                GuiEvent::BrowserError(_) => {}
             }
         }
     }
@@ -1458,6 +1464,26 @@ impl LeampApp {
             ),
             Err(error) => self.notice = Some(Notice::error(error)),
         }
+    }
+
+    fn open_project_url(
+        &mut self,
+        hostname: &str,
+        web_port: Option<u16>,
+        public_url: Option<&str>,
+    ) {
+        let url = project_url(hostname, web_port, public_url);
+        self.open_url(&url);
+    }
+
+    fn open_url(&mut self, url: &str) {
+        let url = url.to_owned();
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            if let Err(error) = launch_browser(&url) {
+                let _ = sender.send(GuiEvent::BrowserError(error));
+            }
+        });
     }
 
     #[expect(
@@ -2904,12 +2930,10 @@ impl LeampApp {
                 .show(ui)
         };
         if open.clicked() {
-            open_browser(
+            self.open_project_url(
                 &item.project.hostname,
                 item.project.web_port,
                 item.public_url.as_deref(),
-                lang,
-                &mut self.notice,
             );
         }
     }
@@ -2931,7 +2955,7 @@ impl LeampApp {
                 .show(ui)
         };
         if mail.clicked() {
-            open_url(url, self.lang, &mut self.notice);
+            self.open_url(url);
         }
     }
 
@@ -6048,14 +6072,8 @@ fn child_directories(path: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(directories)
 }
 
-fn open_browser(
-    hostname: &str,
-    web_port: Option<u16>,
-    public_url: Option<&str>,
-    lang: Lang,
-    notice: &mut Option<Notice>,
-) {
-    let url = public_url.map_or_else(
+fn project_url(hostname: &str, web_port: Option<u16>, public_url: Option<&str>) -> String {
+    public_url.map_or_else(
         || {
             web_port.map_or_else(
                 || format!("https://{hostname}"),
@@ -6063,25 +6081,72 @@ fn open_browser(
             )
         },
         str::to_owned,
-    );
-    open_url(&url, lang, notice);
+    )
 }
 
-fn open_url(url: &str, lang: Lang, notice: &mut Option<Notice>) {
+#[derive(Debug, PartialEq, Eq)]
+struct BrowserCommand {
+    program: String,
+    args: Vec<String>,
+}
+
+fn browser_commands(url: &str, desktop: Option<&str>) -> Vec<BrowserCommand> {
     #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(windows)]
-    let program = "cmd";
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let program = "xdg-open";
-    let mut command = Command::new(program);
-    #[cfg(windows)]
-    command.args(["/C", "start", ""]).arg(url);
-    #[cfg(not(windows))]
-    command.arg(url);
-    if let Err(error) = command.spawn() {
-        *notice = Some(Notice::error(lang.notice_browser(&error.to_string())));
+    {
+        let _ = desktop;
+        vec![BrowserCommand {
+            program: "open".into(),
+            args: vec![url.into()],
+        }]
     }
+    #[cfg(windows)]
+    {
+        let _ = desktop;
+        vec![BrowserCommand {
+            program: "cmd".into(),
+            args: vec!["/C".into(), "start".into(), String::new(), url.into()],
+        }]
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let mut commands = vec![
+            BrowserCommand {
+                program: "xdg-open".into(),
+                args: vec![url.into()],
+            },
+            BrowserCommand {
+                program: "gio".into(),
+                args: vec!["open".into(), url.into()],
+            },
+        ];
+        if desktop.is_some_and(|desktop| desktop.to_ascii_uppercase().contains("XFCE")) {
+            commands.push(BrowserCommand {
+                program: "exo-open".into(),
+                args: vec!["--launch".into(), "WebBrowser".into(), url.into()],
+            });
+        }
+        commands
+    }
+}
+
+fn launch_browser(url: &str) -> Result<(), String> {
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    let commands = browser_commands(url, desktop.as_deref());
+    let mut failures = Vec::new();
+    for command in commands {
+        let status = Command::new(&command.program)
+            .args(&command.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        match status {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(status) => failures.push(format!("{} {status}", command.program)),
+            Err(error) => failures.push(format!("{}: {error}", command.program)),
+        }
+    }
+    Err(failures.join("; "))
 }
 
 fn program_filename(name: &str) -> String {
@@ -7972,5 +8037,48 @@ mod tests {
         let close = close.expect("toast dismiss icon");
         assert!((text.center().y - check.center().y).abs() < 0.51);
         assert!((text.center().y - close.center().y).abs() < 0.51);
+    }
+    #[test]
+    fn project_url_prefers_the_gateway_url_and_falls_back_to_local_port() {
+        assert_eq!(
+            project_url("demo.dev", Some(18000), Some("https://demo.dev:8443")),
+            "https://demo.dev:8443"
+        );
+        assert_eq!(
+            project_url("demo.dev", Some(18000), None),
+            "http://127.0.0.1:18000"
+        );
+        assert_eq!(project_url("demo.dev", None, None), "https://demo.dev");
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    #[test]
+    fn browser_commands_try_xdg_open_gio_and_xfce_fallback() {
+        let commands = browser_commands("https://demo.dev", Some("XFCE"));
+        let programs = commands
+            .iter()
+            .map(|command| command.program.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(programs, ["xdg-open", "gio", "exo-open"]);
+        assert_eq!(commands[0].args, ["https://demo.dev"]);
+        assert_eq!(commands[1].args, ["open", "https://demo.dev"]);
+        assert_eq!(
+            commands[2].args,
+            ["--launch", "WebBrowser", "https://demo.dev"]
+        );
+        let generic = browser_commands("https://demo.dev", Some("GNOME"));
+        assert_eq!(generic.len(), 2);
+    }
+
+    #[test]
+    fn browser_failure_event_surfaces_an_error_notice() {
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.sender
+            .send(GuiEvent::BrowserError("launcher failed".into()))
+            .unwrap();
+        app.receive_events();
+        let notice = app.notice.as_ref().expect("browser error notice");
+        assert!(notice.error);
+        assert!(notice.text.contains("launcher failed"));
     }
 }

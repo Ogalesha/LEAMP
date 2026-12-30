@@ -75,9 +75,9 @@ can use.
 - **Logs and diagnostics** — the Logs view, `leamp logs` and `leamp_logs`
   read managed service and Xdebug output; `leamp doctor` checks setup,
   certificates, services, secrets, ports and recovery markers.
-- **AI assistants through MCP** — 34 tools expose status, setup, projects,
+- **AI assistants through MCP** — 37 tools expose status, setup, projects,
   environments, certificates, shell integration, snapshots, exports,
-  imports, Xdebug, CMS blocks and logs over stdio.
+  imports, Xdebug, CMS blocks, logs and account data cleanup over stdio.
 - **Fourteen interface languages** — English, Italian, Albanian, Spanish,
   French, Portuguese, Russian, Polish, Ukrainian, Turkish, Greek, Hindi,
   Chinese and Swedish, including PHP settings, Xdebug, CMS connection, logs
@@ -753,7 +753,7 @@ exposes the LEAMP daemon over stdio. Point any MCP-capable client at the
 binary to let an assistant create projects, start them, run `composer`,
 framework commands or tests inside the project runtime, read logs and open
 the environment values. Every functional desktop action is available through
-one of its 34 tools:
+one of its 37 tools:
 
 - Status, diagnostics and settings: `leamp_status`, `leamp_doctor`,
   `leamp_runtime_list`, `leamp_settings`.
@@ -764,15 +764,16 @@ one of its 34 tools:
   `leamp_project_remove`, `leamp_project_start`, `leamp_project_stop`,
   `leamp_project_restart`, `leamp_project_environment`, `leamp_project_exec`.
 - Certificates, domains and login autostart: `leamp_ca_status`,
-  `leamp_ca_install`, `leamp_hosts_sync`, `leamp_login_autostart`.
+  `leamp_ca_install`, `leamp_ca_repair`, `leamp_ca_remove`,
+  `leamp_hosts_sync`, `leamp_login_autostart`.
 - Shell integration: `leamp_shell_integration_status`,
   `leamp_shell_integration_install`, `leamp_shell_integration_remove`.
 - Databases: `leamp_database_snapshots`, `leamp_database_snapshot_create`,
   `leamp_database_snapshot_restore`, `leamp_database_snapshot_delete`,
   `leamp_database_snapshot_cleanup`, `leamp_database_export`,
   `leamp_database_import`.
-- Xdebug, CMS connections and logs: `leamp_xdebug`, `leamp_cms_connection`,
-  `leamp_logs`.
+- Xdebug, CMS connections, logs and account data: `leamp_xdebug`,
+  `leamp_cms_connection`, `leamp_logs`, `leamp_data_purge`.
 
 `leamp_status` still reports `setup_complete` and the next step when the
 daemon is offline, so an assistant can set up LEAMP before starting it.
@@ -788,8 +789,11 @@ and `xdebug`; `leamp_xdebug` mirrors the CLI status and toggle commands;
 or rolls back the managed CMS block. `leamp_daemon_start` waits until the daemon is ready
 and fails only after 30 seconds without a daemon reply; a restoring daemon
 that keeps answering keeps the wait alive. `leamp_daemon_shutdown`,
-`leamp_project_remove`, `leamp_shell_integration_remove` and destructive
-database operations require an explicit `"confirm": true`.
+`leamp_project_remove`, `leamp_shell_integration_remove`, `leamp_ca_remove`,
+`leamp_data_purge` (unless `dry_run` is true) and destructive database
+operations require an explicit `"confirm": true`. `leamp_ca_repair` and
+`leamp_data_purge` share the CLI safety checks; purge refuses while LEAMP is
+running or after an unclean shutdown.
 
 Desktop-only actions stay in the desktop app: changing the interface
 language, system tray focus and **Quit and stop LEAMP**, copying the AI
