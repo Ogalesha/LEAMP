@@ -4,6 +4,14 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.17] - 2026-12-30
+
+### Fixed
+
+- Restored the Unix-only guard on the MariaDB/MySQL rendered-config socket
+  test, which had been accidentally moved onto the new database port-range
+  test and made Windows regressions fail while the Linux builds passed.
+
 ## [0.4.16] - 2026-12-30
 
 ### Fixed

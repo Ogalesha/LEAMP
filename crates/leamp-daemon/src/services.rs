@@ -2811,6 +2811,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn rendered_database_configs_pin_the_runtime_socket() {
         let root =
