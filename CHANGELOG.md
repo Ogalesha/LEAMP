@@ -4,6 +4,14 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.15] - 2026-12-30
+
+### Security
+
+- Updated `zbus` and `zbus_macros` to 5.19.2, `zvariant` to 5.15.2 and
+  `zvariant_utils` to 4.2.1 to address RUSTSEC-2026-0740 and
+  RUSTSEC-2026-0741 found by `cargo audit` in the tagged release pipeline.
+
 ## [0.4.14] - 2026-12-29
 
 ### Fixed
