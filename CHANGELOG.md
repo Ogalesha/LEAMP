@@ -4,6 +4,25 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.20] - 2026-12-30
+
+### Added
+
+- The Projects view now loads the persisted project registry from disk even
+  when LEAMP is stopped or unavailable. Offline rows and cards show the
+  existing project details with an **Unverified** state chip while daemon-only
+  actions wait for **Start LEAMP**; online responses replace the snapshot with
+  live state, and last-known state is preserved when a previously online
+  daemon disappears.
+- The project registry scanner and writer moved into `leamp-core` so the
+  desktop app and daemon share the same validation and loading rules.
+
+### Fixed
+
+- Clicking the system tray icon or choosing **Open** from its menu now
+  restores, unminimizes and focuses the desktop window reliably, including
+  while the window is hidden in the tray and LEAMP is stopped.
+
 ## [0.4.19] - 2026-12-30
 
 ### Added

@@ -10,9 +10,9 @@ use eframe::egui::{self, Color32, RichText, Stroke, Vec2};
 use icons::Icon;
 use lang::Lang;
 use leamp_core::{
-    CaStatus, Cache, DaemonPhase, Database, GlobalConfig, NewProject, Paths, PhpSettings, Profile,
-    Project, ProjectStatus, Request, Response, ShellIntegrationStatus, Status, SupervisorConfig,
-    WebServer, XdebugAction, XdebugState,
+    CaStatus, Cache, DaemonPhase, Database, GlobalConfig, LeampError, NewProject, Paths,
+    PhpSettings, Profile, Project, ProjectStatus, Request, Response, ShellIntegrationStatus,
+    Status, SupervisorConfig, WebServer, XdebugAction, XdebugState,
     cms::CmsConnectionReport,
     database::{DatabaseOperationResult, DatabaseSnapshot, SnapshotSelector},
     default_supervisor_command, detect_profile,
@@ -482,6 +482,7 @@ struct LeampApp {
     ca: Option<CaStatus>,
     projects: Vec<ProjectStatus>,
     projects_loaded: bool,
+    projects_live: bool,
     projects_error: Option<String>,
     ca_error: Option<String>,
     shell_integration: Option<ShellIntegrationStatus>,
@@ -557,6 +558,7 @@ impl LeampApp {
         app.center_on_first_frame = center_on_first_frame;
         app.brand_texture = brand::icon_texture(&context.egui_ctx);
         app.logo_texture = brand::logo_texture(&context.egui_ctx);
+        app.load_local_projects();
         app.refresh_all();
         app.refresh_shell_integration();
         app
@@ -577,6 +579,7 @@ impl LeampApp {
             ca: None,
             projects: Vec::new(),
             projects_loaded: false,
+            projects_live: false,
             projects_error: None,
             ca_error: None,
             shell_integration: None,
@@ -660,6 +663,37 @@ impl LeampApp {
         self.request(Action::LoadProjects, Request::ProjectList);
         self.request(Action::LoadCa, Request::CaStatus);
         self.last_refresh = Instant::now();
+    }
+
+    /// Shows persisted projects immediately when the daemon is not available.
+    fn load_local_projects(&mut self) {
+        if self.projects_loaded {
+            return;
+        }
+        let Some(paths) = self.paths.clone() else {
+            return;
+        };
+        let loaded = leamp_core::projects::scan(&paths);
+        self.projects_loaded = true;
+        self.projects_live = false;
+        match loaded {
+            Ok(scan) => {
+                self.projects = scan
+                    .projects
+                    .into_iter()
+                    .map(offline_project_status)
+                    .collect();
+                self.projects_error = None;
+            }
+            Err(LeampError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.projects.clear();
+                self.projects_error = None;
+            }
+            Err(error) => {
+                self.projects_error = Some(error.to_string());
+            }
+        }
+        self.reconcile_project_state();
     }
 
     fn refresh_ca(&mut self) {
@@ -957,6 +991,7 @@ impl LeampApp {
             }
             (Action::LoadProjects, Response::Projects(projects)) => {
                 self.projects_loaded = true;
+                self.projects_live = true;
                 self.projects_error = None;
                 self.projects = projects;
                 self.reconcile_project_state();
@@ -1173,7 +1208,12 @@ impl LeampApp {
                 self.expire_startup();
             }
             Action::LoadProjects => {
-                self.projects_error = Some(error);
+                if !self.daemon_online() && !self.projects_loaded {
+                    self.load_local_projects();
+                }
+                if self.daemon_online() || !self.projects_loaded {
+                    self.projects_error = Some(error);
+                }
                 if self.requests.foreground_pending() == 0 {
                     self.project_transition = None;
                 }
@@ -1813,6 +1853,9 @@ impl LeampApp {
         reason = "the view owns the search card, empty state and the responsive ledger"
     )]
     fn projects(&mut self, ui: &mut egui::Ui) {
+        if !self.projects_loaded {
+            self.load_local_projects();
+        }
         let lang = self.lang;
         self.page_toolbar(
             ui,
@@ -2410,6 +2453,7 @@ impl LeampApp {
                 lang.badge_active(),
                 lang.badge_stopped(),
                 lang.badge_recovery(),
+                lang.badge_unknown(),
             ],
         )
         .max(LEDGER_STATE_MIN_WIDTH);
@@ -2482,7 +2526,7 @@ impl LeampApp {
                                     lang.badge_active(),
                                     lang.badge_stopped(),
                                 );
-                            } else {
+                            } else if self.projects_live {
                                 state_chip_with_note(
                                     ui,
                                     item.running,
@@ -2490,6 +2534,8 @@ impl LeampApp {
                                     lang.badge_stopped(),
                                     lang.last_known_state(),
                                 );
+                            } else {
+                                state_chip(ui, false, lang.badge_active(), lang.badge_unknown());
                             }
                         });
                         ui.add_space(2.0);
@@ -2697,9 +2743,11 @@ impl LeampApp {
                                 .on_hover_text(lang.recovery_hint());
                         } else if self.daemon_online() {
                             state_chip(ui, item.running, lang.badge_active(), lang.badge_stopped());
-                        } else {
+                        } else if self.projects_live {
                             state_chip(ui, item.running, lang.badge_active(), lang.badge_stopped())
                                 .on_hover_text(lang.last_known_state());
+                        } else {
+                            state_chip(ui, false, lang.badge_active(), lang.badge_unknown());
                         }
                     });
                     self.project_actions(ui, item, true);
@@ -5150,9 +5198,7 @@ impl eframe::App for LeampApp {
         while let Ok(command) = self.tray_receiver.try_recv() {
             match command {
                 TrayCommand::Open => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.reveal_window = true;
                 }
                 TrayCommand::Quit => {
                     if self.tray_quit == TrayQuitState::Idle {
@@ -5163,9 +5209,10 @@ impl eframe::App for LeampApp {
         }
         if self.reveal_window {
             self.reveal_window = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
         }
         if self.advance_tray_quit() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -6070,6 +6117,17 @@ fn child_directories(path: &Path) -> Result<Vec<PathBuf>, String> {
             .unwrap_or_default()
     });
     Ok(directories)
+}
+
+fn offline_project_status(project: Project) -> ProjectStatus {
+    ProjectStatus {
+        project,
+        running: false,
+        recovery_needed: false,
+        restart_pending: false,
+        mail_web_url: None,
+        public_url: None,
+    }
 }
 
 fn project_url(hostname: &str, web_port: Option<u16>, public_url: Option<&str>) -> String {
@@ -8080,5 +8138,124 @@ mod tests {
         let notice = app.notice.as_ref().expect("browser error notice");
         assert!(notice.error);
         assert!(notice.text.contains("launcher failed"));
+    }
+    #[test]
+    fn stopped_leamp_shows_persisted_projects_as_unverified() {
+        let root = test_source("offline-projects");
+        let paths = test_paths("offline-projects-paths");
+        paths.create().unwrap();
+        let form = AddProjectForm {
+            path: root.display().to_string(),
+            ..Default::default()
+        };
+        let project = leamp_core::Project::from_new(
+            form.to_request(Lang::English).unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        leamp_core::projects::save(&paths, &project).unwrap();
+        let registry_root = paths.config.parent().unwrap().to_path_buf();
+        let mut app = LeampApp::state(Some(paths), Lang::English, None);
+        app.daemon = DaemonState::Unavailable;
+        app.handle_response(Action::LoadProjects, Err("offline".into()));
+        assert!(app.projects_error.is_none());
+        let labels = render_labels(&mut app, View::Projects, 560.0);
+        assert!(app.projects_loaded);
+        assert!(!app.projects_live);
+        assert_eq!(app.projects.len(), 1);
+        assert!(labels.iter().any(|label| label == &project.name));
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.badge_unknown())
+        );
+        assert!(
+            labels
+                .iter()
+                .all(|label| label != Lang::English.badge_active())
+        );
+        let (_, wide) = render_view(&mut app, View::Projects, 1280.0, 800.0);
+        let wide_texts = wide
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            wide_texts
+                .iter()
+                .any(|label| *label == Lang::English.badge_unknown()),
+            "{wide_texts:?}"
+        );
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(registry_root).unwrap();
+    }
+
+    #[test]
+    fn projects_loaded_online_keep_last_known_state_when_daemon_leaves() {
+        let root = test_source("last-known-projects");
+        let form = AddProjectForm {
+            path: root.display().to_string(),
+            ..Default::default()
+        };
+        let project = leamp_core::Project::from_new(
+            form.to_request(Lang::English).unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Running;
+        app.handle_response(
+            Action::LoadProjects,
+            Ok(Response::Projects(vec![ProjectStatus {
+                project,
+                running: true,
+                recovery_needed: false,
+                restart_pending: false,
+                mail_web_url: None,
+                public_url: None,
+            }])),
+        );
+        assert!(app.projects_live);
+        app.handle_response(Action::RefreshStatus, Err("socket unavailable".into()));
+        assert_eq!(app.daemon, DaemonState::Unavailable);
+        let labels = render_labels(&mut app, View::Projects, 560.0);
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.badge_active())
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.last_known_state())
+        );
+        assert!(
+            labels
+                .iter()
+                .all(|label| label != Lang::English.badge_unknown())
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn missing_project_registry_is_empty_without_error_when_offline() {
+        let paths = test_paths("missing-registry");
+        let base = paths.config.parent().unwrap().to_path_buf();
+        let mut app = LeampApp::state(Some(paths), Lang::English, None);
+        app.daemon = DaemonState::Unavailable;
+        app.handle_response(Action::LoadProjects, Err("offline".into()));
+        assert!(app.projects_loaded);
+        assert!(!app.projects_live);
+        assert!(app.projects.is_empty());
+        assert!(app.projects_error.is_none());
+        let labels = render_labels(&mut app, View::Projects, 560.0);
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.empty_title())
+        );
+        let _ = fs::remove_dir_all(base);
     }
 }

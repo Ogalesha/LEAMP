@@ -2,7 +2,9 @@ use anyhow::{Context, Result};
 use leamp_core::{
     CaStatus, DaemonPhase, Diagnostic, Envelope, ExecutionSpec, GatewayRoute, GlobalConfig,
     LeampError, MAX_MESSAGE_BYTES, NewProject, PROTOCOL_VERSION, Paths, Project, ProjectStatus,
-    Request, Response, Status, WebServer, atomic_write, certificate::CaPaths,
+    Request, Response, Status, WebServer, atomic_write,
+    certificate::CaPaths,
+    projects::{self, ProjectScan},
     runtime::RuntimeLayout,
 };
 use std::{
@@ -2171,9 +2173,7 @@ fn allocate_port(start: u16, end: u16, used: &BTreeSet<u16>) -> leamp_core::Resu
 }
 
 fn save_project(paths: &Paths, project: &Project) -> leamp_core::Result<()> {
-    let contents =
-        toml::to_string_pretty(project).map_err(|error| LeampError::Config(error.to_string()))?;
-    atomic_write(&paths.project_file(project.id), contents.as_bytes(), 0o600)
+    projects::save(paths, project)
 }
 
 /// Whether an explicit port must also be free right now.
@@ -3006,78 +3006,12 @@ fn mail_web_url(paths: &Paths, project: &Project) -> Option<String> {
         .cloned()
 }
 
-#[derive(Default)]
-struct ProjectScan {
-    projects: Vec<Project>,
-    issues: Vec<ProjectIssue>,
-}
-
-struct ProjectIssue {
-    path: std::path::PathBuf,
-    message: String,
-}
-
-/// Reads every usable project file and reports the rest without failing the set.
-///
-/// One corrupt file must not take the daemon, status reporting or unrelated
-/// projects down. Doctor exposes the skipped files so they can be repaired.
 fn scan_projects(paths: &Paths) -> leamp_core::Result<ProjectScan> {
-    let mut entries =
-        fs::read_dir(paths.config.join("projects"))?.collect::<std::io::Result<Vec<_>>>()?;
-    entries.sort_by_key(std::fs::DirEntry::path);
-    let mut projects = Vec::new();
-    let mut issues = Vec::new();
-    let mut names = BTreeSet::new();
-    let mut hosts = BTreeSet::new();
-    for entry in entries {
-        let path = entry.path();
-        if path.extension().is_none_or(|extension| extension != "toml") {
-            continue;
-        }
-        let parsed = (|| -> leamp_core::Result<Project> {
-            let project: Project = toml::from_str(&fs::read_to_string(&path)?)
-                .map_err(|error| LeampError::Config(error.to_string()))?;
-            project.validate()?;
-            if paths.project_file(project.id) != path {
-                return Err(LeampError::Config(format!(
-                    "project file {} must be named {}.toml",
-                    path.display(),
-                    project.id
-                )));
-            }
-            Ok(project)
-        })();
-        match parsed {
-            Ok(project) if names.contains(&project.name) => issues.push(ProjectIssue {
-                path,
-                message: format!("duplicate project name: {}", project.name),
-            }),
-            Ok(project) => {
-                if let Some(duplicate) = project.domains().find(|domain| hosts.contains(*domain)) {
-                    issues.push(ProjectIssue {
-                        path,
-                        message: format!("duplicate project hostname: {duplicate}"),
-                    });
-                    continue;
-                }
-                names.insert(project.name.clone());
-                for domain in project.domains() {
-                    hosts.insert(domain.to_owned());
-                }
-                projects.push(project);
-            }
-            Err(error) => issues.push(ProjectIssue {
-                path,
-                message: error.to_string(),
-            }),
-        }
-    }
-    projects.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(ProjectScan { projects, issues })
+    projects::scan(paths)
 }
 
 fn load_projects(paths: &Paths) -> leamp_core::Result<Vec<Project>> {
-    Ok(scan_projects(paths)?.projects)
+    projects::load(paths)
 }
 
 fn find_project(paths: &Paths, name: &str) -> leamp_core::Result<Project> {

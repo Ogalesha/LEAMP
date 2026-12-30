@@ -24,6 +24,7 @@ pub mod logs;
 pub mod platform;
 pub mod privilege;
 pub mod process;
+pub mod projects;
 pub mod runtime;
 pub mod service;
 pub mod transport;

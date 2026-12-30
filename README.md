@@ -438,8 +438,11 @@ through the explicit commands and the desktop app.
 The desktop app is the primary interface for the daily workflow. The Projects
 page opens first and keeps setup guidance, certificate trust and repair
 warnings, persisted restore failures and per-project recovery badges close to
-the project list. Search by project name, domain or folder appears when six or
-more projects exist or a filter is active. Row actions stay visible in the
+the project list. Persisted projects are loaded from disk even when LEAMP is
+stopped or unavailable, shown as **Unverified** until the daemon starts, and
+the daemon-dependent actions stay disabled until then. Search by project name,
+domain or folder appears when six or more projects exist or a filter is
+active. Row actions stay visible in the
 narrow stacked layout, and the result of a project edit updates the row
 immediately. The terminal column shows the equivalent for scripting; the rows
 marked `—` are advanced operations that currently remain terminal-only.
@@ -475,11 +478,13 @@ marked `—` are advanced operations that currently remain terminal-only.
 
 Closing the desktop window hides it in the system tray on Linux, macOS and
 Windows while the daemon and project services keep running. Clicking the tray
-icon shows **Open** and **Quit and stop LEAMP**: **Open** restores the window,
+icon or choosing **Open** from its menu restores and focuses the window,
 while **Quit and stop LEAMP** stops every project, service and the daemon
 before exiting. The in-app **Stop LEAMP** action stops the managed environment
 without closing the desktop app; **Stop** on a project affects that project
-only. On a Linux desktop without a StatusNotifier watcher, closing the window
+only. While LEAMP is stopped, the Projects page still shows persisted projects
+as **Unverified**; **Start LEAMP** restores live status and enabled actions.
+On a Linux desktop without a StatusNotifier watcher, closing the window
 exits normally instead of hiding an unreachable app, and the daemon keeps
 running until stopped with `leamp shutdown`.
 

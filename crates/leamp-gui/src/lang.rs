@@ -901,6 +901,25 @@ impl Lang {
         }
     }
 
+    pub fn badge_unknown(self) -> &'static str {
+        match self {
+            Self::English => "Unverified",
+            Self::Italiano => "Non verificato",
+            Self::Shqip => "I paverifikuar",
+            Self::Spanish => "Sin verificar",
+            Self::French => "Non vérifié",
+            Self::Portuguese => "Não verificado",
+            Self::Russian => "Не проверено",
+            Self::Polish => "Niezweryfikowany",
+            Self::Ukrainian => "Не перевірено",
+            Self::Turkish => "Doğrulanmadı",
+            Self::Greek => "Μη επαληθευμένο",
+            Self::Hindi => "असत्यापित",
+            Self::Chinese => "未验证",
+            Self::Swedish => "Overifierad",
+        }
+    }
+
     pub fn badge_recovery(self) -> &'static str {
         match self {
             Self::English => "Needs cleanup",

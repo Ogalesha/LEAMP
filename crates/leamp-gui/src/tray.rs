@@ -8,7 +8,7 @@ use crate::{brand, lang::Lang};
 use eframe::egui;
 use std::sync::mpsc::Sender;
 use tray_icon::{
-    Icon, TrayIcon, TrayIconBuilder,
+    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem},
 };
 
@@ -54,6 +54,8 @@ impl Tray {
 
         let open_id = open.id().clone();
         let quit_id = quit.id().clone();
+        let menu_sender = sender.clone();
+        let menu_context = context.clone();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             let command = if event.id == open_id {
                 Some(TrayCommand::Open)
@@ -63,7 +65,13 @@ impl Tray {
                 None
             };
             if let Some(command) = command {
-                let _ = sender.send(command);
+                let _ = menu_sender.send(command);
+                menu_context.request_repaint();
+            }
+        }));
+        TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+            if opens_window(&event) {
+                let _ = sender.send(TrayCommand::Open);
                 context.request_repaint();
             }
         }));
@@ -80,6 +88,21 @@ impl Tray {
         self.open.set_text(lang.action_open());
         self.quit.set_text(lang.tray_quit());
     }
+}
+
+/// Whether a tray click should bring the desktop window to the front.
+fn opens_window(event: &TrayIconEvent) -> bool {
+    matches!(
+        event,
+        TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } | TrayIconEvent::DoubleClick {
+            button: MouseButton::Left,
+            ..
+        }
+    )
 }
 
 /// Returns whether the current desktop exposes a `StatusNotifier` watcher.
@@ -108,4 +131,42 @@ fn host_has_tray() -> bool {
 #[cfg(not(target_os = "linux"))]
 const fn host_has_tray() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tray_icon::TrayIconId;
+
+    fn click(button: MouseButton, button_state: MouseButtonState) -> TrayIconEvent {
+        TrayIconEvent::Click {
+            id: TrayIconId::new("test"),
+            position: tray_icon::dpi::PhysicalPosition::default(),
+            rect: tray_icon::Rect::default(),
+            button,
+            button_state,
+        }
+    }
+
+    #[test]
+    fn tray_activation_events_request_window_open() {
+        assert!(opens_window(&click(
+            MouseButton::Left,
+            MouseButtonState::Up
+        )));
+        assert!(!opens_window(&click(
+            MouseButton::Left,
+            MouseButtonState::Down
+        )));
+        assert!(!opens_window(&click(
+            MouseButton::Right,
+            MouseButtonState::Up
+        )));
+        assert!(opens_window(&TrayIconEvent::DoubleClick {
+            id: TrayIconId::new("test"),
+            position: tray_icon::dpi::PhysicalPosition::default(),
+            rect: tray_icon::Rect::default(),
+            button: MouseButton::Left,
+        }));
+    }
 }
