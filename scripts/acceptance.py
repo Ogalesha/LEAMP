@@ -267,7 +267,7 @@ try:
     assert duplicate_init["error"]["code"] == -32600, duplicate_init
     listed = mcp_call(mcp, {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})
     tool_names = [tool["name"] for tool in listed["result"]["tools"]]
-    assert len(tool_names) == 34, tool_names
+    assert len(tool_names) == 37, tool_names
     for required in (
         "leamp_setup",
         "leamp_settings",
@@ -277,6 +277,9 @@ try:
         "leamp_shell_integration_status",
         "leamp_shell_integration_install",
         "leamp_shell_integration_remove",
+        "leamp_ca_repair",
+        "leamp_ca_remove",
+        "leamp_data_purge",
     ):
         assert required in tool_names, required
     mcp.terminate()

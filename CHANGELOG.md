@@ -4,6 +4,15 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.21] - 2026-12-30
+
+### Fixed
+
+- Updated the native acceptance smoke test to expect all 37 MCP tools and to
+  verify the certificate repair/remove and account data purge tools after the
+  MCP parity additions. The previous hard-coded count broke the tagged
+  `v0.4.20` Ubuntu and Arch acceptance jobs.
+
 ## [0.4.20] - 2026-12-30
 
 ### Added
