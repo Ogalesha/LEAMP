@@ -459,7 +459,7 @@ fn initialize_isolated_postgres(layout: &RuntimeLayout, paths: &Paths) -> Manage
             "-c",
             "listen_addresses=127.0.0.1",
             "-c",
-            "port=33073",
+            "port=23073",
             "-c",
             &socket_arg,
             "-c",

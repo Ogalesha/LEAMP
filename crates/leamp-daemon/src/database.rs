@@ -11,7 +11,7 @@
 
 use crate::State;
 use crate::find_project;
-use crate::services::Services;
+use crate::services::{Services, database_service_port};
 use leamp_core::{
     Database, LeampError, Paths, Project, Request, Response, Result, atomic_write,
     database::{
@@ -1154,6 +1154,7 @@ fn prepare_engine(paths: &Paths, project: &Project) -> Result<EngineContext> {
     // so startup, provisioning and the operation itself cannot be restarted
     // concurrently by another project using the same shared server.
     services.ensure_database_held(project)?;
+    let service_port = database_service_port(project.database).unwrap_or(0);
     let mut context = match project.database {
         Database::Mariadb => {
             let secrets = services.project_secrets(project)?;
@@ -1163,7 +1164,7 @@ fn prepare_engine(paths: &Paths, project: &Project) -> Result<EngineContext> {
                 database: secrets.database_name,
                 user: secrets.database_user,
                 password: secrets.database_password,
-                port: 33_071,
+                port: service_port,
                 database_path: PathBuf::new(),
             }
         }
@@ -1175,7 +1176,7 @@ fn prepare_engine(paths: &Paths, project: &Project) -> Result<EngineContext> {
                 database: secrets.database_name,
                 user: secrets.database_user,
                 password: secrets.database_password,
-                port: 33_072,
+                port: service_port,
                 database_path: PathBuf::new(),
             }
         }
@@ -1187,7 +1188,7 @@ fn prepare_engine(paths: &Paths, project: &Project) -> Result<EngineContext> {
                 database: secrets.database_name,
                 user: secrets.database_user,
                 password: secrets.database_password,
-                port: 33_073,
+                port: service_port,
                 database_path: PathBuf::new(),
             }
         }

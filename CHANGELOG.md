@@ -4,6 +4,20 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.16] - 2026-12-30
+
+### Fixed
+
+- Shared MariaDB, MySQL and PostgreSQL loopback service ports moved from
+  `33071`-`33073` to `23071`-`23073`, below Linux's default ephemeral client
+  port range (`32768`-`60999`). This prevents a transient outgoing connection
+  from occupying port `33072` while a stopped MySQL server restarts, which
+  caused the Arch native acceptance run to fail with "MySQL exited before
+  becoming ready". Project database proxy ports remain `19000`-`19999`, and
+  database operation contexts now use the shared port constants directly.
+- Shared database startup retries up to three attempts with a short delay
+  after clearing stale socket and PID files.
+
 ## [0.4.15] - 2026-12-30
 
 ### Security

@@ -37,17 +37,23 @@ pub struct RenderedConfig {
 }
 
 /// Port for the shared MariaDB service on the loopback interface.
-const MARIADB_PORT: u16 = 33_071;
+///
+/// Keep shared database ports below Linux's default ephemeral client range
+/// (32768-60999): an outgoing connection can otherwise occupy 33072 while a
+/// stopped MySQL server is starting again, making bind fail with exit status 1.
+const MARIADB_PORT: u16 = 23_071;
 /// Port for the shared MySQL service on the loopback interface.
-const MYSQL_PORT: u16 = 33_072;
+const MYSQL_PORT: u16 = 23_072;
 /// Port for the shared PostgreSQL service on the loopback interface.
-const POSTGRES_PORT: u16 = 33_073;
+const POSTGRES_PORT: u16 = 23_073;
 /// Maximum time a generated service gets to accept connections or create its socket.
 const SERVICE_READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Poll interval while waiting for a generated service to become ready.
 const SERVICE_READY_POLL: Duration = Duration::from_millis(100);
 /// Bounded retries for a shared database startup that exited before readiness.
-const DATABASE_START_ATTEMPTS: usize = 2;
+const DATABASE_START_ATTEMPTS: usize = 3;
+/// Pause after clearing stale endpoints before retrying a shared database start.
+const DATABASE_START_RETRY_DELAY: Duration = Duration::from_millis(500);
 /// Maximum bytes read from a database log for bounded diagnostics.
 const DIAGNOSTIC_LOG_TAIL_BYTES: u64 = 8192;
 /// Maximum characters kept from one diagnostic log line.
@@ -962,6 +968,7 @@ impl Services<'_> {
                         %error,
                         "shared database did not become ready; retrying with stale endpoints cleared"
                     );
+                    thread::sleep(DATABASE_START_RETRY_DELAY);
                     attempt += 1;
                     continue;
                 }
@@ -1210,6 +1217,7 @@ impl Services<'_> {
         }
         #[cfg(unix)]
         let socket = format!("unix_socket_directories={}", socket_dir.display());
+        let port = format!("port={POSTGRES_PORT}");
         #[cfg(unix)]
         Self::start_or_restart(
             "leamp-db-postgres",
@@ -1220,7 +1228,7 @@ impl Services<'_> {
                 "-c",
                 "listen_addresses=127.0.0.1",
                 "-c",
-                "port=33073",
+                &port,
                 "-c",
                 &socket,
                 "-c",
@@ -1239,7 +1247,7 @@ impl Services<'_> {
                 "-c",
                 "listen_addresses=127.0.0.1",
                 "-c",
-                "port=33073",
+                &port,
                 "-c",
                 &libraries,
             ],
@@ -2790,6 +2798,20 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn shared_database_ports_are_unique_and_below_ephemeral_range() {
+        let ports = [
+            database_service_port(Database::Mariadb).unwrap(),
+            database_service_port(Database::Mysql).unwrap(),
+            database_service_port(Database::Postgres).unwrap(),
+        ];
+        assert_eq!(ports, [23_071, 23_072, 23_073]);
+        assert!(
+            ports.iter().all(|port| (1_024..32_768).contains(port)),
+            "{ports:?}"
+        );
+    }
+
+    #[test]
     fn rendered_database_configs_pin_the_runtime_socket() {
         let root =
             std::env::temp_dir().join(format!("leamp-services-config-{}", std::process::id()));
@@ -2897,7 +2919,7 @@ mod tests {
         let args = fs::read_to_string(&args_file).unwrap();
         assert!(args.contains("--host"));
         assert!(args.contains("--command=SELECT 1"));
-        assert!(args.contains("--port=33073"));
+        assert!(args.contains("--port=23073"));
         fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
         assert!(!postgres_admin_ready(&script, &socket, ""));
         fs::remove_dir_all(base).unwrap();
