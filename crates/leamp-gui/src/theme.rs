@@ -113,6 +113,8 @@ pub const COMMAND_HEIGHT: f32 = 40.0;
 pub const PILL_TARGET_HEIGHT: f32 = 44.0;
 /// Height shared by form fields and combo boxes.
 pub const FIELD_HEIGHT: f32 = 38.0;
+/// Height of compact status and recovery chips.
+pub const CHIP_HEIGHT: f32 = 28.0;
 
 /// Page title size.
 pub const PAGE_TITLE_SIZE: f32 = 26.0;

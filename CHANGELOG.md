@@ -4,6 +4,25 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.18] - 2026-12-30
+
+### Fixed
+
+- Icon-only buttons in the wide project ledger, folder picker and toast now
+  keep a square compact visual inside the shared 44 px pointer target with the
+  icon centred on both axes.
+- Status and recovery chips use a compact 28 px height with centred text and
+  status mark instead of inheriting the default horizontal-row height.
+- Horizontal action rows now share the 44 px interactive height so page
+  titles, labels, fields, spinners and pills stay vertically centred together.
+  Field-adjacent Browse and Create snapshot buttons match the field height.
+- Wide ledger columns, stacked card headers, empty-state actions, folder
+  picker breadcrumbs, toast messages and settings status cards now centre
+  their content consistently; the icon-and-text toast and settings headers
+  also centre multi-line text blocks vertically.
+- Added regression coverage for pill/icon-button geometry, chip sizing,
+  centred rows and cells, wide ledger alignment and toast centring.
+
 ## [0.4.17] - 2026-12-30
 
 ### Fixed

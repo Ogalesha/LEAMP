@@ -31,18 +31,19 @@ use std::{
 };
 use theme::{
     ACCENT_SOFT, ACCENT_SOFT_PRESSED, ACCENT_TEXT, BANNER_TITLE_SIZE, BODY_SIZE, BORDER,
-    BORDER_STRONG, CANVAS, DANGER, DANGER_SOFT, FOCUS, INK, INK_MUTED, LABEL_SIZE, MONO_SIZE, NAV,
-    NAV_MUTED, RADIUS_CARD, RADIUS_CONTROL, RAIL_WIDTH, SECTION_TITLE_SIZE, SMALL_SIZE, STATUS_OFF,
-    SUCCESS, SUCCESS_SOFT, SURFACE, SURFACE_HOVER, SURFACE_MUTED, WARNING, configure_style,
-    medium_family, strong_family,
+    BORDER_STRONG, CANVAS, CHIP_HEIGHT, DANGER, DANGER_SOFT, FOCUS, INK, INK_MUTED, LABEL_SIZE,
+    MONO_SIZE, NAV, NAV_MUTED, RADIUS_CARD, RADIUS_CONTROL, RAIL_WIDTH, SECTION_TITLE_SIZE,
+    SMALL_SIZE, STATUS_OFF, SUCCESS, SUCCESS_SOFT, SURFACE, SURFACE_HOVER, SURFACE_MUTED, WARNING,
+    configure_style, medium_family, strong_family,
 };
 use tray::{Tray, TrayCommand};
 use widgets::{
-    CalloutKind, Pill, PillKind, callout, card_frame, check_row, empty_card, focus_ring,
-    form_label, grid_form_label, icon_button, icon_tile, medium, multi_line_field, page_header,
-    rail_item, recovery_chip, recovery_chip_with_note, section_heading, service_chip,
-    single_line_field, state_chip, state_chip_width, state_chip_with_note, status_mark, strong,
-    truncate_middle, truncate_middle_to_width,
+    CalloutKind, Pill, PillKind, callout, card_frame, centered_cell, centered_row,
+    centered_wrapped_row, check_row, compact_row, empty_card, focus_ring, form_label,
+    grid_form_label, icon_button, icon_tile, medium, multi_line_field, page_header, rail_item,
+    recovery_chip, recovery_chip_with_note, section_heading, service_chip, single_line_field,
+    state_chip, state_chip_width, state_chip_with_note, status_mark, strong, text_height,
+    truncate_middle, truncate_middle_to_width, wrapped_text_height,
 };
 
 #[global_allocator]
@@ -83,6 +84,8 @@ const LEDGER_STATE_MIN_WIDTH: f32 = 88.0;
 const LEDGER_GAP: f32 = 10.0;
 /// Space reserved for every lifecycle and edit action in a running row.
 const LEDGER_ACTIONS_WIDTH: f32 = 400.0;
+/// Height of the spinner row shown while a project changes state.
+const LEDGER_TRANSITION_HEIGHT: f32 = 20.0;
 
 fn main() -> eframe::Result {
     let placement = Paths::discover()
@@ -1683,7 +1686,7 @@ impl LeampApp {
                 page_header(ui, title);
                 if show_add_project || show_global {
                     ui.add_space(10.0);
-                    ui.horizontal(|ui| {
+                    centered_row(ui, |ui| {
                         if show_add_project {
                             open_add |= Pill::new(
                                 lang.nav_add(),
@@ -1704,7 +1707,7 @@ impl LeampApp {
                 }
             });
         } else {
-            ui.horizontal(|ui| {
+            centered_row(ui, |ui| {
                 page_header(ui, title);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if show_global {
@@ -1857,7 +1860,7 @@ impl LeampApp {
                             .size(SMALL_SIZE)
                             .color(INK_MUTED),
                     );
-                    ui.horizontal(|ui| {
+                    centered_row(ui, |ui| {
                         let (rect, _) = ui.allocate_exact_size(
                             Vec2::splat(theme::ICON_SIZE),
                             egui::Sense::hover(),
@@ -1970,38 +1973,68 @@ impl LeampApp {
         card_frame()
             .inner_margin(egui::Margin::symmetric(20, 18))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                centered_row(ui, |ui| {
                     if self.mcp_path.is_some() {
                         icon_tile(ui, Icon::Terminal, ACCENT_SOFT, ACCENT_TEXT, 42.0);
                     } else {
                         icon_tile(ui, Icon::Warning, DANGER_SOFT, DANGER, 42.0);
                     }
                     ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.label(strong("leamp-mcp").size(BODY_SIZE).color(INK));
-                        if let Some(path) = &self.mcp_path {
-                            let path = path.display().to_string();
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(truncate_middle(&path, 58))
-                                        .monospace()
-                                        .size(MONO_SIZE)
-                                        .color(INK_MUTED),
-                                )
-                                .truncate(),
+                    let width = ui.available_width();
+                    let title_height = text_height(
+                        ui,
+                        "leamp-mcp",
+                        egui::FontId::new(BODY_SIZE, strong_family()),
+                    );
+                    let missing = (self.mcp_path.is_none()).then(|| lang.settings_mcp_missing());
+                    let second_height = self.mcp_path.as_ref().map_or_else(
+                        || {
+                            wrapped_text_height(
+                                ui,
+                                missing.unwrap_or_default(),
+                                egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+                                width,
                             )
-                            .on_hover_text(&path);
-                        } else {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(lang.settings_mcp_missing())
-                                        .size(SMALL_SIZE)
-                                        .color(DANGER),
+                        },
+                        |path| {
+                            text_height(
+                                ui,
+                                &truncate_middle(&path.display().to_string(), 58),
+                                egui::FontId::new(MONO_SIZE, egui::FontFamily::Monospace),
+                            )
+                        },
+                    );
+                    let block_height = title_height + ui.spacing().item_spacing.y + second_height;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, block_height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            ui.label(strong("leamp-mcp").size(BODY_SIZE).color(INK));
+                            if let Some(path) = &self.mcp_path {
+                                let path = path.display().to_string();
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(truncate_middle(&path, 58))
+                                            .monospace()
+                                            .size(MONO_SIZE)
+                                            .color(INK_MUTED),
+                                    )
+                                    .truncate(),
                                 )
-                                .wrap(),
-                            );
-                        }
-                    });
+                                .on_hover_text(&path);
+                            } else {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(lang.settings_mcp_missing())
+                                            .size(SMALL_SIZE)
+                                            .color(DANGER),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        },
+                    );
                 });
                 ui.add_space(12.0);
                 let configuration = mcp_configuration(self.mcp_path.as_deref());
@@ -2167,20 +2200,37 @@ impl LeampApp {
             .inner_margin(egui::Margin::symmetric(20, 18))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
+                centered_row(ui, |ui| {
                     icon_tile(ui, icon, background, foreground, 42.0);
                     ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.label(strong(title).size(BODY_SIZE).color(if error.is_some() {
-                            DANGER
-                        } else {
-                            INK
-                        }));
-                        ui.add(
-                            egui::Label::new(RichText::new(body).size(SMALL_SIZE).color(INK_MUTED))
+                    let width = ui.available_width();
+                    let title_height =
+                        text_height(ui, title, egui::FontId::new(BODY_SIZE, strong_family()));
+                    let body_height = wrapped_text_height(
+                        ui,
+                        body,
+                        egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+                        width,
+                    );
+                    let block_height = title_height + ui.spacing().item_spacing.y + body_height;
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, block_height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(width);
+                            ui.label(strong(title).size(BODY_SIZE).color(if error.is_some() {
+                                DANGER
+                            } else {
+                                INK
+                            }));
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(body).size(SMALL_SIZE).color(INK_MUTED),
+                                )
                                 .wrap(),
-                        );
-                    });
+                            );
+                        },
+                    );
                 });
                 if let Some(status) = &status {
                     ui.add_space(14.0);
@@ -2240,7 +2290,7 @@ impl LeampApp {
                 }
                 let known = status.is_some() || error.is_some();
                 let busy = self.requests.foreground_pending() != 0;
-                ui.horizontal_wrapped(|ui| {
+                centered_wrapped_row(ui, |ui| {
                     if complete {
                         if Pill::new(lang.settings_shell_reinstall(), PillKind::Secondary)
                             .icon(Icon::Refresh)
@@ -2290,7 +2340,7 @@ impl LeampApp {
             .inner_margin(egui::Margin::symmetric(20, 18))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
+                centered_wrapped_row(ui, |ui| {
                     if Pill::new(lang.refresh(), PillKind::Secondary)
                         .icon(Icon::Refresh)
                         .height(36.0)
@@ -2389,7 +2439,7 @@ impl LeampApp {
                     .fill(fill)
                     .inner_margin(egui::Margin::symmetric(18, 16))
                     .show(ui, |ui| {
-                        ui.horizontal(|ui| {
+                        centered_row(ui, |ui| {
                             ui.label(strong(&item.project.name).size(BODY_SIZE).color(INK));
                             if let Some(transition) = transition {
                                 transition_status(ui, lang, transition);
@@ -2497,134 +2547,135 @@ impl LeampApp {
         } else {
             lang.cache_name(item.project.cache).to_owned()
         };
+        let name = truncate_middle_to_width(
+            ui,
+            &item.project.name,
+            &egui::FontId::new(BODY_SIZE, strong_family()),
+            INK,
+            LEDGER_NAME_WIDTH,
+        );
+        let name_meta = format!(
+            "PHP {} · {}",
+            item.project.php,
+            web_label(item.project.web_server)
+        );
+        let name_height = text_height(ui, &name, egui::FontId::new(BODY_SIZE, strong_family()))
+            + ui.spacing().item_spacing.y
+            + text_height(
+                ui,
+                &name_meta,
+                egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+            );
+        let domain = item
+            .public_url
+            .as_deref()
+            .unwrap_or(&item.project.hostname)
+            .to_owned();
+        let domain_text = truncate_middle_to_width(
+            ui,
+            &domain,
+            &egui::FontId::new(LABEL_SIZE, medium_family()),
+            ACCENT_TEXT,
+            LEDGER_DOMAIN_WIDTH,
+        );
+        let path = item.project.path.display().to_string();
+        let path_text = truncate_middle_to_width(
+            ui,
+            &path,
+            &egui::FontId::new(MONO_SIZE, egui::FontFamily::Monospace),
+            INK_MUTED,
+            LEDGER_DOMAIN_WIDTH,
+        );
+        let domain_height = text_height(
+            ui,
+            &domain_text,
+            egui::FontId::new(LABEL_SIZE, medium_family()),
+        ) + ui.spacing().item_spacing.y
+            + text_height(
+                ui,
+                &path_text,
+                egui::FontId::new(MONO_SIZE, egui::FontFamily::Monospace),
+            );
+        let database = lang.database_name(item.project.database).to_owned();
+        let cache_text = truncate_middle_to_width(
+            ui,
+            &cache,
+            &egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+            INK_MUTED,
+            LEDGER_SERVICES_WIDTH,
+        );
+        let services_height = text_height(
+            ui,
+            &database,
+            egui::FontId::new(LABEL_SIZE, medium_family()),
+        ) + ui.spacing().item_spacing.y
+            + text_height(
+                ui,
+                &cache_text,
+                egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
+            );
+        let transition = self
+            .project_transition
+            .as_ref()
+            .filter(|(name, _)| name == &item.project.name)
+            .map(|(_, transition)| *transition);
+        let state_height = if transition.is_some() {
+            LEDGER_TRANSITION_HEIGHT
+        } else {
+            CHIP_HEIGHT
+        };
         let inner = egui::Frame::NONE
             .fill(fill)
             .inner_margin(egui::Margin::symmetric(16, 12))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(LEDGER_NAME_WIDTH, 44.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(LEDGER_NAME_WIDTH);
-                            let name = truncate_middle_to_width(
-                                ui,
-                                &item.project.name,
-                                &egui::FontId::new(BODY_SIZE, strong_family()),
-                                INK,
-                                LEDGER_NAME_WIDTH,
-                            );
-                            ui.add(egui::Label::new(strong(name).color(INK)).truncate())
-                                .on_hover_text(&item.project.name);
-                            ui.label(
-                                RichText::new(format!(
-                                    "PHP {} · {}",
-                                    item.project.php,
-                                    web_label(item.project.web_server)
-                                ))
-                                .size(SMALL_SIZE)
-                                .color(INK_MUTED),
-                            );
-                        },
-                    );
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(LEDGER_DOMAIN_WIDTH, 44.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(LEDGER_DOMAIN_WIDTH);
-                            let domain =
-                                item.public_url.as_deref().unwrap_or(&item.project.hostname);
-                            let domain_text = truncate_middle_to_width(
-                                ui,
-                                domain,
-                                &egui::FontId::new(LABEL_SIZE, medium_family()),
-                                ACCENT_TEXT,
-                                LEDGER_DOMAIN_WIDTH,
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    medium(domain_text).size(LABEL_SIZE).color(ACCENT_TEXT),
-                                )
-                                .truncate(),
+                centered_row(ui, |ui| {
+                    centered_cell(ui, LEDGER_NAME_WIDTH, name_height, |ui| {
+                        ui.add(egui::Label::new(strong(&name).color(INK)).truncate())
+                            .on_hover_text(&item.project.name);
+                        ui.label(RichText::new(&name_meta).size(SMALL_SIZE).color(INK_MUTED));
+                    });
+                    centered_cell(ui, LEDGER_DOMAIN_WIDTH, domain_height, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                medium(&domain_text).size(LABEL_SIZE).color(ACCENT_TEXT),
                             )
-                            .on_hover_text(domain);
-                            let path = item.project.path.display().to_string();
-                            let path_text = truncate_middle_to_width(
-                                ui,
-                                &path,
-                                &egui::FontId::new(MONO_SIZE, egui::FontFamily::Monospace),
-                                INK_MUTED,
-                                LEDGER_DOMAIN_WIDTH,
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(path_text)
-                                        .size(MONO_SIZE)
-                                        .color(INK_MUTED)
-                                        .monospace(),
-                                )
-                                .truncate(),
+                            .truncate(),
+                        )
+                        .on_hover_text(&domain);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&path_text)
+                                    .size(MONO_SIZE)
+                                    .color(INK_MUTED)
+                                    .monospace(),
                             )
-                            .on_hover_text(path);
-                        },
-                    );
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(LEDGER_SERVICES_WIDTH, 44.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(LEDGER_SERVICES_WIDTH);
-                            ui.label(
-                                medium(lang.database_name(item.project.database)).size(LABEL_SIZE),
-                            );
-                            let cache_text = truncate_middle_to_width(
-                                ui,
-                                &cache,
-                                &egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional),
-                                INK_MUTED,
-                                LEDGER_SERVICES_WIDTH,
-                            );
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(cache_text).size(SMALL_SIZE).color(INK_MUTED),
-                                )
-                                .truncate(),
+                            .truncate(),
+                        )
+                        .on_hover_text(&path);
+                    });
+                    centered_cell(ui, LEDGER_SERVICES_WIDTH, services_height, |ui| {
+                        ui.label(medium(&database).size(LABEL_SIZE));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&cache_text).size(SMALL_SIZE).color(INK_MUTED),
                             )
-                            .on_hover_text(&cache);
-                        },
-                    );
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(state_width, 44.0),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(state_width);
-                            let transition = self
-                                .project_transition
-                                .as_ref()
-                                .filter(|(name, _)| name == &item.project.name)
-                                .map(|(_, transition)| *transition);
-                            if let Some(transition) = transition {
-                                transition_status(ui, lang, transition);
-                            } else if item.recovery_needed {
-                                recovery_chip(ui, lang.badge_recovery())
-                                    .on_hover_text(lang.recovery_hint());
-                            } else if self.daemon_online() {
-                                state_chip(
-                                    ui,
-                                    item.running,
-                                    lang.badge_active(),
-                                    lang.badge_stopped(),
-                                );
-                            } else {
-                                state_chip(
-                                    ui,
-                                    item.running,
-                                    lang.badge_active(),
-                                    lang.badge_stopped(),
-                                )
+                            .truncate(),
+                        )
+                        .on_hover_text(&cache);
+                    });
+                    centered_cell(ui, state_width, state_height, |ui| {
+                        if let Some(transition) = transition {
+                            transition_status(ui, lang, transition);
+                        } else if item.recovery_needed {
+                            recovery_chip(ui, lang.badge_recovery())
+                                .on_hover_text(lang.recovery_hint());
+                        } else if self.daemon_online() {
+                            state_chip(ui, item.running, lang.badge_active(), lang.badge_stopped());
+                        } else {
+                            state_chip(ui, item.running, lang.badge_active(), lang.badge_stopped())
                                 .on_hover_text(lang.last_known_state());
-                            }
-                        },
-                    );
+                        }
+                    });
                     self.project_actions(ui, item, true);
                 });
             });
@@ -2639,7 +2690,7 @@ impl LeampApp {
                 self.project_lifecycle_actions(ui, item, true);
             });
         } else {
-            ui.horizontal_wrapped(|ui| {
+            centered_wrapped_row(ui, |ui| {
                 self.project_lifecycle_actions(ui, item, false);
                 self.project_crud_actions(ui, item, false);
             });
@@ -2929,7 +2980,7 @@ impl LeampApp {
             let loading = self
                 .requests
                 .pending(&requests::Query::Environment(project.name.clone()));
-            ui.horizontal(|ui| {
+            centered_row(ui, |ui| {
                 if Pill::new(lang.reveal_environment(), PillKind::Secondary)
                     .height(36.0)
                     .enabled(self.mutations_enabled() && !loading)
@@ -3117,7 +3168,7 @@ impl LeampApp {
                 .color(if enabled { SUCCESS } else { INK_MUTED }),
             );
         });
-        ui.horizontal_wrapped(|ui| {
+        centered_row(ui, |ui| {
             if Pill::new(
                 if enabled {
                     lang.xdebug_disable()
@@ -3146,7 +3197,7 @@ impl LeampApp {
             }
             if Pill::new(lang.refresh(), PillKind::Ghost)
                 .icon(Icon::Refresh)
-                .height(34.0)
+                .height(theme::COMPACT_CONTROL_HEIGHT)
                 .enabled(self.daemon_ready() && !loading)
                 .show(ui)
                 .clicked()
@@ -3310,10 +3361,10 @@ impl LeampApp {
         section_heading(ui, lang.cms_title(), lang.cms_body());
         ui.add_space(6.0);
         let report = self.cms_report.clone();
-        ui.horizontal_wrapped(|ui| {
+        centered_wrapped_row(ui, |ui| {
             if Pill::new(lang.cms_refresh(), PillKind::Ghost)
                 .icon(Icon::Refresh)
-                .height(34.0)
+                .height(theme::COMPACT_CONTROL_HEIGHT)
                 .enabled(self.daemon_ready() && !loading)
                 .show(ui)
                 .clicked()
@@ -3323,7 +3374,7 @@ impl LeampApp {
             if let Some(report) = &report {
                 if report.applicable
                     && Pill::new(lang.cms_apply(), PillKind::Primary)
-                        .height(34.0)
+                        .height(theme::COMPACT_CONTROL_HEIGHT)
                         .enabled(self.mutations_enabled() && !report.applied && !loading)
                         .show(ui)
                         .clicked()
@@ -3331,7 +3382,7 @@ impl LeampApp {
                     self.cms_confirm = Some((project.name.clone(), CmsOperation::Apply));
                 }
                 if Pill::new(lang.cms_remove(), PillKind::Secondary)
-                    .height(34.0)
+                    .height(theme::COMPACT_CONTROL_HEIGHT)
                     .enabled(self.mutations_enabled() && report.applied && !loading)
                     .show(ui)
                     .clicked()
@@ -3339,7 +3390,7 @@ impl LeampApp {
                     self.cms_confirm = Some((project.name.clone(), CmsOperation::Remove));
                 }
                 if Pill::new(lang.cms_rollback(), PillKind::Secondary)
-                    .height(34.0)
+                    .height(theme::COMPACT_CONTROL_HEIGHT)
                     .enabled(self.mutations_enabled() && report.backup_available && !loading)
                     .show(ui)
                     .clicked()
@@ -3578,11 +3629,11 @@ impl LeampApp {
         }
         let enabled = self.mutations_enabled();
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
+        centered_row(ui, |ui| {
             let label = form_label(ui, lang.database_snapshot_name());
             let create = Pill::new(lang.database_create_snapshot(), PillKind::Primary)
                 .icon(Icon::Plus)
-                .height(36.0)
+                .height(theme::FIELD_HEIGHT)
                 .enabled(enabled);
             let width = (ui.available_width() - create.measure(ui) - 10.0).clamp(150.0, 360.0);
             single_line_field(ui, &mut self.database_name, width, "before-update")
@@ -3602,7 +3653,7 @@ impl LeampApp {
             }
         });
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
+        centered_row(ui, |ui| {
             if Pill::new(lang.database_refresh(), PillKind::Ghost)
                 .icon(Icon::Refresh)
                 .height(theme::COMPACT_CONTROL_HEIGHT)
@@ -3740,7 +3791,7 @@ impl LeampApp {
                             .size(SMALL_SIZE)
                             .color(INK_MUTED),
                     );
-                    ui.horizontal(|ui| {
+                    centered_row(ui, |ui| {
                         if Pill::new(lang.database_restore(), PillKind::Secondary)
                             .height(theme::COMPACT_CONTROL_HEIGHT)
                             .enabled(enabled)
@@ -4137,7 +4188,7 @@ impl LeampApp {
     )]
     fn logs_page(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
-        ui.horizontal(|ui| {
+        centered_row(ui, |ui| {
             page_header(ui, lang.logs_title());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if Pill::new(lang.refresh(), PillKind::Secondary)
@@ -4315,7 +4366,7 @@ impl LeampApp {
             } else {
                 self.daemon_ready() || !self.daemon_online()
             };
-        ui.horizontal(|ui| {
+        centered_row(ui, |ui| {
             if self.requests.foreground_pending() > 0 {
                 ui.spinner();
                 ui.label(RichText::new(lang.operation_busy()).color(INK_MUTED));
@@ -4459,8 +4510,9 @@ impl LeampApp {
                         ui.end_row();
                     } else {
                         let label = grid_form_label(ui, lang.path_label());
-                        ui.horizontal(|ui| {
-                            let browse = Pill::new(lang.browse(), PillKind::Secondary).height(36.0);
+                        centered_row(ui, |ui| {
+                            let browse = Pill::new(lang.browse(), PillKind::Secondary)
+                                .height(theme::FIELD_HEIGHT);
                             let path_width = (field_width - browse.measure(ui) - 10.0).max(120.0);
                             let response = single_line_field(
                                 ui,
@@ -5535,7 +5587,7 @@ impl DirectoryPicker {
                 }
                 ui.add_space(16.0);
                 ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
+                    centered_row(ui, |ui| {
                         if icon_button(ui, Icon::ChevronLeft, 36.0, lang.picker_back())
                             .on_hover_text(lang.picker_back())
                             .clicked()
@@ -5627,7 +5679,7 @@ impl DirectoryPicker {
 
     fn breadcrumb(&self, ui: &mut egui::Ui, lang: Lang) -> Option<PathBuf> {
         let mut navigate = None;
-        ui.horizontal_wrapped(|ui| {
+        centered_wrapped_row(ui, |ui| {
             let home = std::env::var_os("HOME").map(PathBuf::from);
             let segments = picker_breadcrumb(&self.current, home.as_deref(), lang);
             let count = segments.len();
@@ -5843,28 +5895,57 @@ impl Notice {
             .inner_margin(egui::Margin::symmetric(14, 12))
             .show(ui, |ui| {
                 ui.set_max_width(380.0);
-                ui.horizontal_top(|ui| {
+                centered_row(ui, |ui| {
                     icon_tile(ui, icon, fill, color, 26.0);
                     ui.add_space(2.0);
-                    ui.vertical(|ui| {
-                        ui.set_max_width(280.0);
-                        if self.error {
-                            ui.label(strong(lang.operation_failed()).size(LABEL_SIZE).color(INK));
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&self.text).size(SMALL_SIZE).color(INK_MUTED),
-                                )
-                                .wrap(),
-                            );
-                        } else {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&self.text).size(LABEL_SIZE).color(INK),
-                                )
-                                .wrap(),
-                            );
-                        }
-                    });
+                    let max_text_width = (ui.available_width() - 80.0).clamp(120.0, 280.0);
+                    let title_font = egui::FontId::new(LABEL_SIZE, strong_family());
+                    let body_font = egui::FontId::new(LABEL_SIZE, egui::FontFamily::Proportional);
+                    let small_font = egui::FontId::new(SMALL_SIZE, egui::FontFamily::Proportional);
+                    let (block_width, block_height) = if self.error {
+                        let body = ui.painter().layout(
+                            self.text.clone(),
+                            small_font,
+                            INK_MUTED,
+                            max_text_width,
+                        );
+                        (
+                            max_text_width,
+                            text_height(ui, lang.operation_failed(), title_font)
+                                + ui.spacing().item_spacing.y
+                                + body.size().y,
+                        )
+                    } else {
+                        let galley =
+                            ui.painter()
+                                .layout(self.text.clone(), body_font, INK, max_text_width);
+                        (galley.size().x.min(max_text_width), galley.size().y)
+                    };
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(block_width, block_height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(block_width);
+                            if self.error {
+                                ui.label(
+                                    strong(lang.operation_failed()).size(LABEL_SIZE).color(INK),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.text).size(SMALL_SIZE).color(INK_MUTED),
+                                    )
+                                    .wrap(),
+                                );
+                            } else {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.text).size(LABEL_SIZE).color(INK),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        },
+                    );
                     ui.add_space(4.0);
                     if icon_button(ui, Icon::Close, 36.0, lang.dismiss()).clicked() {
                         dismissed = true;
@@ -6067,8 +6148,8 @@ fn transition_status(ui: &mut egui::Ui, lang: Lang, transition: ProjectTransitio
         INK_MUTED,
         (ui.available_width() - 26.0).max(40.0),
     );
-    ui.horizontal(|ui| {
-        ui.spinner();
+    compact_row(ui, LEDGER_TRANSITION_HEIGHT, |ui| {
+        ui.add(egui::Spinner::new().size(14.0));
         ui.add(egui::Label::new(RichText::new(text).size(SMALL_SIZE).color(INK_MUTED)).truncate())
             .on_hover_text(label);
     });
@@ -7732,5 +7813,164 @@ mod tests {
             "{texts:?}"
         );
         fs::remove_dir_all(base).unwrap();
+    }
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one layout check covers the wide row, toolbar and icon shapes"
+    )]
+    fn wide_project_row_and_toolbar_keep_controls_vertically_centred() {
+        let path = test_source("centred-row");
+        let form = AddProjectForm {
+            path: path.display().to_string(),
+            ..Default::default()
+        };
+        let project = leamp_core::Project::from_new(
+            form.to_request(Lang::English).unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap();
+        let mut app = LeampApp::state(None, Lang::English, None);
+        app.daemon = DaemonState::Running;
+        app.projects_loaded = true;
+        app.projects.push(ProjectStatus {
+            project,
+            running: false,
+            recovery_needed: false,
+            restart_pending: false,
+            mail_web_url: None,
+            public_url: None,
+        });
+        let (_, output) = render_view(&mut app, View::Projects, 1280.0, 800.0);
+        let text_rect = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == label => {
+                        Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing text {label:?}"))
+        };
+        let chip_label = text_rect("Stopped");
+        let row_center = chip_label.center().y;
+        let start_label = text_rect("Start");
+        assert!((start_label.center().y - row_center).abs() < 0.51);
+        let meta = text_rect("PHP 8.5 · nginx");
+        let name_line = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text.starts_with("leamp-gu") => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                _ => None,
+            })
+            .expect("project name");
+        let name_block = name_line.union(meta);
+        assert!((name_block.center().y - row_center).abs() < 0.51);
+        let services_block = text_rect("No database").union(text_rect("No cache"));
+        assert!((services_block.center().y - row_center).abs() < 0.51);
+        let mut icon_count = 0;
+        for shape in &output.shapes {
+            let egui::Shape::Text(text) = &shape.shape else {
+                continue;
+            };
+            let is_icon = text
+                .galley
+                .job
+                .text
+                .chars()
+                .next()
+                .is_some_and(|ch| ('\u{E000}'..='\u{F8FF}').contains(&ch));
+            if is_icon {
+                let rect = egui::Rect::from_min_size(text.pos, text.galley.size());
+                if rect.left() < 800.0 || rect.top() <= 150.0 || rect.bottom() >= 250.0 {
+                    continue;
+                }
+                icon_count += 1;
+                assert!(
+                    (rect.center().y - row_center).abs() < 0.51,
+                    "icon {text:?} centre {} differs from row centre {row_center}",
+                    rect.center().y,
+                    text = text.galley.job.text,
+                );
+            }
+        }
+        assert!(icon_count >= 3, "icon shapes: {icon_count}");
+        let chip_fill = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if (rect.rect.height() - CHIP_HEIGHT).abs() < 0.01
+                        && (rect.rect.center().y - row_center).abs() < 0.51 =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .expect("state chip has the compact height and is centred");
+        assert!((chip_fill.center().y - row_center).abs() < 0.51);
+        let title = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text == "Projects" && text.pos.x > 250.0 =>
+                {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                _ => None,
+            })
+            .expect("page title");
+        let stop = text_rect("Stop LEAMP");
+        assert!(
+            (title.center().y - stop.center().y).abs() < 0.51,
+            "title centre {} vs stop centre {}",
+            title.center().y,
+            stop.center().y
+        );
+        fs::remove_dir_all(path).unwrap();
+    }
+    #[test]
+    fn toast_centres_icon_text_and_dismiss_control() {
+        let ctx = egui::Context::default();
+        configure_style(&ctx);
+        let notice = Notice::success("Configuration copied");
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(640.0, 200.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let _ = notice.toast(ui, Lang::English);
+            },
+        );
+        let mut text = None;
+        let mut check = None;
+        let mut close = None;
+        for shape in &output.shapes {
+            let egui::Shape::Text(label) = &shape.shape else {
+                continue;
+            };
+            let rect = egui::Rect::from_min_size(label.pos, label.galley.size());
+            match label.galley.job.text.as_str() {
+                "Configuration copied" => text = Some(rect),
+                "\u{e06c}" => check = Some(rect),
+                "\u{e1b2}" => close = Some(rect),
+                _ => {}
+            }
+        }
+        let text = text.expect("toast text");
+        let check = check.expect("toast state icon");
+        let close = close.expect("toast dismiss icon");
+        assert!((text.center().y - check.center().y).abs() < 0.51);
+        assert!((text.center().y - close.center().y).abs() < 0.51);
     }
 }
