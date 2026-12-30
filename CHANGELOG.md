@@ -4,6 +4,15 @@ All notable changes to LEAMP are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions use
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- README now expands the LEAMP acronym (Local Environment, Any server,
+  Multiple databases, PHP), links to leamp.net, lists ProcessWire among the
+  supported applications, and aligns default `.dev` domain examples, exact
+  certificate scope and desktop/CLI/MCP wording with the website.
+
 ## [0.4.22] - 2026-12-30
 
 ### Fixed

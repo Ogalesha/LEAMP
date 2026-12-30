@@ -4,11 +4,17 @@
 
 # LEAMP
 
-LEAMP is a **native local development environment for PHP applications**.
+**LEAMP** stands for **L**ocal **E**nvironment, **A**ny server, **M**ultiple
+databases, **P**HP: a **native local development environment for PHP
+applications**. Same letters as LAMP, different emphasis — one project's
+environment on your computer, with nginx or Apache and MariaDB, MySQL,
+PostgreSQL or SQLite chosen per project. See [leamp.net](https://leamp.net/)
+for the website and release downloads.
+
 It runs directly on your computer and starts the services a project needs:
 PHP-FPM, nginx or Apache, MariaDB, MySQL, PostgreSQL or SQLite, Redis,
 Mailpit, background workers and scheduled tasks. Each project gets stable
-local ports and its own HTTPS address, such as `https://my-project.test`.
+local ports and its own HTTPS address, such as `https://my-project.dev`.
 
 **Simple by default, complete when needed.** Everyday work uses a few obvious
 fields and actions; additional domains, PHP limits, Xdebug, workers, scheduled
@@ -24,14 +30,16 @@ logs and snapshots live in your user data directory instead.
 
 LEAMP is **UI first**: setup, project management, certificates, database
 management and shell integration are available in the desktop app. The
-`leamp` command exposes the same operations for terminals, scripts and
-IDEs, and the MCP server exposes them to AI assistants. The terminal is an
-additional tool for developers, not a required control panel.
+`leamp` command exposes the same project, runtime, service, database and
+diagnostic operations for terminals, scripts and IDEs, and the MCP server
+exposes them to AI assistants. A few maintenance-only actions remain
+terminal-only as noted below. The terminal is an additional tool for
+developers, not a required control panel.
 
-It is meant for WordPress, Laravel, Symfony, Drupal, another PHP framework or
-CMS, or a custom PHP application. Presets are shortcuts, not a list of
-supported applications. **Generic PHP** lets you choose the document root,
-database, cache, worker command and scheduled tasks yourself. Your
+It is meant for WordPress, Laravel, Symfony, Drupal, ProcessWire, another PHP
+framework or CMS, or a custom PHP application. Presets are shortcuts, not a
+list of supported applications. **Generic PHP** lets you choose the document
+root, database, cache, worker command and scheduled tasks yourself. Your
 application's requirements still decide which PHP and database versions it
 can use.
 
@@ -57,10 +65,11 @@ can use.
   request and execution limits and error display once for PHP-FPM, CLI,
   workers and cron, and toggle Xdebug per project with effective-mode
   diagnostics.
-- **Local HTTPS and domains** — stable loopback ports, per-project `.test` or
-  `.dev` domains, additional domains sharing the same certificate and route,
-  automatic gateway port fallback, and a private development CA trusted
-  through the normal platform authorization flow.
+- **Local HTTPS and domains** — stable loopback ports, per-project `.dev`
+  (default) or `.test` domains, additional domains sharing the same
+  certificate and route (exact domains only; wildcard subdomains are not
+  created automatically), automatic gateway port fallback, and a private
+  development CA trusted through the normal platform authorization flow.
 - **Project-aware terminal** — shell integration for `php`, `composer`,
   `node`, `npm` and `npx`; explicit `leamp php`, `leamp composer` and
   `leamp exec` commands; nested-project resolution and safe system-tool
@@ -94,13 +103,15 @@ can use.
 
 - **Project** — one registered source folder plus the PHP version, web server
   and services LEAMP starts for it. Adding a project does not move or
-  modify its files.
+  modify its files; the only managed edit is the optional CMS database block.
 - **Runtime** — the PHP version and supporting tools (Composer, Node.js,
-  npm, database clients) used by a project. The Ubuntu and Arch packages
-  bundle them; macOS and Windows use native installations described below.
-- **Local domain** — a hostname such as `my-project.test` or
-  `my-project.dev` that LEAMP maps to your machine. Its HTTPS certificate
-  is issued by the LEAMP development CA.
+  npm, database clients) used by a project. The published Ubuntu and Arch
+  packages bundle them; macOS and Windows use native installations described
+  below.
+- **Local domain** — a hostname such as `my-project.dev` (the default suffix)
+  or `my-project.test` that LEAMP maps to your machine. Its HTTPS certificate
+  covers the exact configured domains and is issued by the LEAMP development
+  CA.
 - **Daemon** — the background process that owns projects and services. The
   desktop app, the `leamp` command and `leamp-mcp` all talk to the same
   daemon, so they see the same state and apply the same checks.
@@ -114,9 +125,10 @@ can use.
 ### Reading the examples
 
 Examples use `my-project` as a placeholder for the name you choose,
-`~/Code/my-project` as its source folder, and `my-project.dev` or
-`my-project.test` as its local domain. No project called "my-project" exists
-by default: replace the name, folder and domain with your own values.
+`~/Code/my-project` as its source folder, and `my-project.dev` (the default
+suffix; `my-project.test` works too) as its local domain. No project called
+"my-project" exists by default: replace the name, folder and domain with your
+own values.
 
 ## Install
 
@@ -150,11 +162,11 @@ On macOS, open the `.pkg`. On Windows, extract the `.zip` and run
 | macOS 12+ arm64/x86_64 | `.pkg` (universal) | launchd agents and system keychain trust for the development CA |
 | Windows 10/11 x86_64 | `.zip` (portable) | Named pipes, scheduled task and user certificate store |
 
-Ubuntu and Arch packages include LEAMP's private web stack. The macOS
-installer and Windows ZIP contain the application binaries; install the
-native tools separately through Homebrew or Scoop/Chocolatey. Check
-`leamp doctor` before starting a project. A normal desktop session with the
-platform service manager (systemd, launchd or Task Scheduler) is required.
+Published Ubuntu and Arch release packages include LEAMP's private web stack.
+The macOS installer and Windows ZIP contain the application binaries;
+install the native tools separately through Homebrew or Scoop/Chocolatey.
+Check `leamp doctor` before starting a project. A normal desktop session with
+the platform service manager (systemd, launchd or Task Scheduler) is required.
 
 ## First run: from install to a working site
 
@@ -181,8 +193,8 @@ project's PHP, Composer, Node.js and npm versions. Login autostart is enabled
 by default on macOS and starts disabled on Ubuntu, Arch/Omarchy and Windows;
 control it with `leamp autostart enable` or `leamp autostart disable`. The
 platform may ask for authorization while setup registers paths with the
-privileged helper; trusting the CA and changing `/etc/hosts` use the same
-normal authorization prompt.
+privileged helper; trusting the CA and editing the system hosts file
+(`/etc/hosts` on Linux and macOS) use the same normal authorization prompt.
 
 If you do not want setup to touch your shell startup file or user `PATH`:
 
@@ -219,7 +231,7 @@ From a terminal the same flow is:
 
 ```bash
 leamp project add ~/Code/my-project --php 8.4 --web nginx \
-  --db mariadb --cache redis --document-root public --domain my-project.test
+  --db mariadb --cache redis --document-root public --domain my-project.dev
 ```
 
 LEAMP registers only folders that already exist on disk. It does not download,
@@ -275,7 +287,7 @@ and diagnostics) or with `leamp xdebug on|off|toggle|status [--json]`, and with
 authoritative and are called out in diagnostics.
 
 Set the application's base URL to the LEAMP HTTPS address shown in
-**Details**, for example `https://my-project.test`. From the CLI:
+**Details**, for example `https://my-project.dev`. From the CLI:
 
 ```bash
 leamp env my-project --format dotenv
@@ -575,13 +587,14 @@ ports in use. `leamp ca install` adds the public development CA to the
 trust stores used by the current platform. Restart browsers that were open
 during the first installation.
 
-Local domains are exact project entries in `/etc/hosts`, with `.dev` as the
-default suffix. Additional domains are listed one per line in **Customize**,
-set with `--additional-domain` in the CLI or with `additional_domains` in MCP;
-each gets its own hosts entry, route and certificate SAN. Wildcard subdomains
-are not created automatically. **Settings → Sync local domains** repairs all
-domains from the desktop app; `leamp hosts sync` is the CLI equivalent. LEAMP
-only changes the entries it owns.
+Local domains are exact project entries in the system hosts file (`/etc/hosts`
+on Linux and macOS), with `.dev` as the default suffix. Additional domains are
+listed one per line in **Customize**, set with `--additional-domain` in the CLI
+or with `additional_domains` in MCP; each gets its own hosts entry, route and
+certificate SAN, sharing the same certificate. Wildcard subdomains are not
+created automatically. **Settings → Sync local domains** repairs all domains
+from the desktop app; `leamp hosts sync` is the CLI equivalent. LEAMP only
+changes the entries it owns.
 
 The Linux build pipeline assembles all six PHP CLI/FPM pairs from the pinned
 sources in `packaging/php-sources.txt`. A smaller development package may
@@ -824,8 +837,8 @@ the command name:
 
 The assistant connects to the same user daemon as the desktop app; start
 LEAMP once (`leamp start`) or use the `leamp_daemon_start` tool.
-Privileged steps (CA installation, `/etc/hosts` changes) still require the
-normal polkit authentication.
+Privileged steps (CA installation, system hosts file changes such as
+`/etc/hosts`) still require the normal polkit authentication.
 
 ## Troubleshooting
 
@@ -848,8 +861,8 @@ domain and project-file problems. Common checks:
   application failed. Check its logs and the values copied from **Details →
   Show connection settings**.
 - **A local domain does not resolve.** Use **Settings → Sync local domains**
-  or `leamp hosts sync`. The system asks for authorization to edit
-  `/etc/hosts`.
+  or `leamp hosts sync`. The system asks for authorization to edit the system
+  hosts file (`/etc/hosts` on Linux and macOS).
 
 ## Validation status
 
