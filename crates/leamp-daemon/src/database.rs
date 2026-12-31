@@ -3380,7 +3380,7 @@ mod tests {
         assert!(!staging.exists());
         assert_eq!(pending_database_recoveries(&paths).len(), 1);
         clear_database_recovery(&paths, project.id);
-        assert!(pending_database_recoveries(&paths).is_empty());
+        assert_eq!(pending_database_recoveries(&paths).len(), 0);
         fs::remove_dir_all(base).unwrap();
     }
 

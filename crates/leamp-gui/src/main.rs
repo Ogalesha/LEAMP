@@ -8818,7 +8818,7 @@ mod tests {
         app.handle_response(Action::LoadProjects, Err("offline".into()));
         assert!(app.projects_loaded);
         assert!(!app.projects_live);
-        assert!(app.projects.is_empty());
+        assert_eq!(app.projects.len(), 0);
         assert!(app.projects_error.is_none());
         let labels = render_labels(&mut app, View::Projects, 560.0);
         assert!(
@@ -8947,7 +8947,7 @@ mod tests {
         app.selected_folder = Some(work.id);
         app.delete_folder(work.id);
         assert!(app.selected_folder.is_none());
-        assert!(ProjectFolders::load(&paths).unwrap().folders.is_empty());
+        assert_eq!(ProjectFolders::load(&paths).unwrap().folders.len(), 0);
         assert_eq!(leamp_core::projects::load(&paths).unwrap().len(), 2);
         fs::remove_dir_all(base).unwrap();
     }

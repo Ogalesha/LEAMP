@@ -4160,7 +4160,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(ProjectFolders::load(&paths).unwrap().folders.is_empty());
+        assert_eq!(ProjectFolders::load(&paths).unwrap().folders.len(), 0);
         assert_eq!(leamp_core::projects::load(&paths).unwrap().len(), 2);
         let error = folder_command(
             &paths,

@@ -1675,7 +1675,7 @@ mod test_backend_tests {
             runtime: "runtime".into(),
         };
         assert!(!is_active("leamp-gateway"));
-        assert!(project_units(&paths).unwrap().is_empty());
+        assert_eq!(project_units(&paths).unwrap().len(), 0);
         stop("leamp-gateway").unwrap();
         wait_active("leamp-gateway", "HTTPS gateway").unwrap();
 

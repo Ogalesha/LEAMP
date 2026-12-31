@@ -6645,11 +6645,11 @@ mod tests {
                 lang.notice_folder_deleted(),
                 lang.notice_folder_assigned(),
             ] {
-                assert!(!text.trim().is_empty(), "{lang:?}");
+                assert_ne!(text.trim(), "", "{lang:?}");
             }
-            assert!(!lang.folder_delete_body("demo").trim().is_empty());
-            assert!(!lang.folder_name_required().trim().is_empty());
-            assert!(!lang.folder_name_exists().trim().is_empty());
+            assert_ne!(lang.folder_delete_body("demo").trim(), "");
+            assert_ne!(lang.folder_name_required().trim(), "");
+            assert_ne!(lang.folder_name_exists().trim(), "");
         }
     }
 

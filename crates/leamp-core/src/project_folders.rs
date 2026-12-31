@@ -572,7 +572,7 @@ mod tests {
     fn missing_file_loads_empty_and_stale_projects_are_pruned() {
         let (paths, base) = temp_paths("prune");
         let mut folders = ProjectFolders::load(&paths).unwrap();
-        assert!(folders.folders.is_empty());
+        assert_eq!(folders.folders.len(), 0);
         let kept = Uuid::new_v4();
         let removed = Uuid::new_v4();
         folders.create("Work", &[kept, removed]).unwrap();

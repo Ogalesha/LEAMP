@@ -2563,7 +2563,10 @@ mod tests {
 
     #[test]
     fn update_options_preserve_explicit_false_and_validate_combinations() {
-        assert!(parse_update_options(&json!({})).unwrap().is_empty());
+        assert_eq!(
+            parse_update_options(&json!({})).unwrap(),
+            UpdateOptions::default()
+        );
 
         let options = parse_update_options(&json!({
             "profile": "symfony",
@@ -2580,7 +2583,7 @@ mod tests {
         assert_eq!(options.supervisor, SupervisorUpdate::Disable);
         assert!(options.clear_cron);
         assert!(!options.cron_preset);
-        assert!(!options.is_empty());
+        assert_ne!(options, UpdateOptions::default());
 
         let options = parse_update_options(&json!({
             "supervisor_command": ["@php", "artisan", "queue:work"],

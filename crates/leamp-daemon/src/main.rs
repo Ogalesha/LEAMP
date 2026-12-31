@@ -3682,7 +3682,7 @@ mod tests {
     fn corrupt_desired_running_state_is_treated_as_empty() {
         let (base, paths, _) = project_fixture();
         fs::write(paths.state.join("active-projects.json"), b"{not json").unwrap();
-        assert!(load_desired_running(&paths).unwrap().is_empty());
+        assert_eq!(load_desired_running(&paths).unwrap().len(), 0);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -3739,7 +3739,7 @@ mod tests {
 
         fs::remove_file(state.paths.project_file(other.id)).unwrap();
         assert!(write_routes(&state, &BTreeSet::new()).unwrap());
-        assert!(gateway_routes(&state.paths).is_empty());
+        assert_eq!(gateway_routes(&state.paths).len(), 0);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -3807,12 +3807,12 @@ mod tests {
         .unwrap();
         assert!(matches!(response, Response::Message(_)));
         find_project(&state.paths, "demo").unwrap_err();
-        assert!(state.database_locks.lock().await.is_empty());
+        assert_eq!(state.database_locks.lock().await.len(), 0);
         assert!(state.routes_dirty.load(Ordering::Acquire));
         fs::remove_dir(&routes).unwrap();
         sync_gateway_routes(&state).await;
         assert!(!state.routes_dirty.load(Ordering::Acquire));
-        assert!(gateway_routes(&state.paths).is_empty());
+        assert_eq!(gateway_routes(&state.paths).len(), 0);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -3858,7 +3858,7 @@ mod tests {
         fs::remove_dir(&routes).unwrap();
         assert!(sync_gateway_routes(&state).await);
         assert!(!state.routes_dirty.load(Ordering::Acquire));
-        assert!(gateway_routes(&state.paths).is_empty());
+        assert_eq!(gateway_routes(&state.paths).len(), 0);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -3975,7 +3975,7 @@ mod tests {
         let running = state.running.lock().await;
         assert!(!running.contains("demo"));
         assert!(running.needs_recovery("demo"));
-        assert!(running.snapshot().is_empty());
+        assert_eq!(running.snapshot().len(), 0);
         drop(running);
 
         let (fresh_base, fresh_paths, _) = project_fixture();
@@ -4034,7 +4034,7 @@ mod tests {
         let Response::Status(status) = execute(Request::Status, &state).await.unwrap() else {
             panic!("expected status response");
         };
-        assert!(status.restore_failures.is_empty());
+        assert_eq!(status.restore_failures.len(), 0);
         assert!(!paths.state.join("restore-failures.json").exists());
         fs::remove_dir_all(base).unwrap();
     }
@@ -4112,7 +4112,7 @@ mod tests {
         };
         assert_eq!(code, "InvalidConfiguration");
         assert!(message.contains("already in use"), "{message}");
-        assert!(state.running.lock().await.snapshot().is_empty());
+        assert_eq!(state.running.lock().await.snapshot().len(), 0);
         drop(reserved);
         fs::remove_dir_all(base).unwrap();
     }
@@ -4197,7 +4197,7 @@ mod tests {
         fs::remove_dir(&file).unwrap();
         running.reconcile(&paths).unwrap();
         assert_eq!(running.persistence, Persistence::Committed);
-        assert!(load_desired_running(&paths).unwrap().is_empty());
+        assert_eq!(load_desired_running(&paths).unwrap().len(), 0);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -4248,7 +4248,7 @@ mod tests {
         state.begin_operation().await.unwrap_err();
         cancel_all_cron(&state).await;
         assert!(cancelled.is_finished());
-        assert!(state.cron_jobs.lock().await.is_empty());
+        assert_eq!(state.cron_jobs.lock().await.len(), 0);
         state.set_phase(DaemonPhase::Stopped);
         state.begin_operation().await.unwrap_err();
         fs::remove_dir_all(base).unwrap();

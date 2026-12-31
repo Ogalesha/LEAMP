@@ -6,6 +6,16 @@ All notable changes to LEAMP are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.24] - 2026-12-31
+
+### Fixed
+
+- Replaced `assert!(value.is_empty())` and negated empty assertions in tests
+  with `assert_eq!`/`assert_ne!` equivalents so stable Clippy's
+  `assert_is_empty` lint passes with `-D warnings` on main and tagged builds.
+  `UpdateOptions` now derives `PartialEq`/`Eq` so the empty update test can
+  compare against `Default` directly.
+
 ## [0.4.23] - 2026-12-31
 
 ### Added

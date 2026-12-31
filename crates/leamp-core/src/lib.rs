@@ -983,7 +983,7 @@ impl PhpSettings {
 ///
 /// Unset fields keep their existing values. Boolean fields are optional so an
 /// explicit `false` can be distinguished from omission.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateOptions {
     /// Replacement document root relative to the project.
     pub document_root: Option<PathBuf>,
@@ -2547,7 +2547,7 @@ mod tests {
         });
         let legacy: Status = serde_json::from_value(base.clone()).unwrap();
         assert_eq!(legacy.phase, None);
-        assert!(legacy.restore_failures.is_empty());
+        assert_eq!(legacy.restore_failures.len(), 0);
         let mut with_phase = base;
         with_phase["phase"] = serde_json::json!("restoring");
         let status: Status = serde_json::from_value(with_phase).unwrap();
