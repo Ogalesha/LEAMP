@@ -267,7 +267,7 @@ try:
     assert duplicate_init["error"]["code"] == -32600, duplicate_init
     listed = mcp_call(mcp, {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})
     tool_names = [tool["name"] for tool in listed["result"]["tools"]]
-    assert len(tool_names) == 37, tool_names
+    assert len(tool_names) == 43, tool_names
     for required in (
         "leamp_setup",
         "leamp_settings",
@@ -280,6 +280,12 @@ try:
         "leamp_ca_repair",
         "leamp_ca_remove",
         "leamp_data_purge",
+        "leamp_project_folders_list",
+        "leamp_project_folder_create",
+        "leamp_project_folder_update",
+        "leamp_project_folder_delete",
+        "leamp_project_folder_assign",
+        "leamp_project_folder_unassign",
     ):
         assert required in tool_names, required
     mcp.terminate()
@@ -841,6 +847,34 @@ try:
         assert "boolean" in error, error
         info = client.ok_json("leamp_project_info", {"name": "mcp-update"})
         assert info["project"]["name"] == "mcp-update", info
+
+        listed_folders = client.ok_json("leamp_project_folders_list")
+        assert all(folder["name"] != "Acceptance" for folder in listed_folders), listed_folders
+        created_folder = client.ok_json("leamp_project_folder_create", {
+            "name": "Acceptance",
+            "projects": ["mcp-update"],
+        })
+        assert created_folder["name"] == "Acceptance" and created_folder["projects"] == ["mcp-update"], created_folder
+        error = client.error("leamp_project_folder_delete", {"folder": "Acceptance"})
+        assert "confirm" in error, error
+        updated_folder = client.ok_json("leamp_project_folder_update", {
+            "folder": "Acceptance",
+            "name": "Acceptance Renamed",
+            "projects": [],
+        })
+        assert updated_folder["name"] == "Acceptance Renamed" and updated_folder["projects"] == [], updated_folder
+        assigned_folder = client.ok_json("leamp_project_folder_assign", {
+            "project": "mcp-update",
+            "folder": "Acceptance Renamed",
+        })
+        assert assigned_folder["projects"] == ["mcp-update"], assigned_folder
+        unassigned_folder = client.ok_json("leamp_project_folder_unassign", {"project": "mcp-update"})
+        assert unassigned_folder["folder"] is None, unassigned_folder
+        deleted_folder = client.ok_json("leamp_project_folder_delete", {
+            "folder": "Acceptance Renamed",
+            "confirm": True,
+        })
+        assert deleted_folder["name"] == "Acceptance Renamed", deleted_folder
 
         featured = client.ok_json("leamp_project_update", {
             "name": "mcp-update",

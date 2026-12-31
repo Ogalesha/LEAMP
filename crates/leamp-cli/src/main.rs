@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use leamp_core::{
-    Cache, DaemonPhase, Database, ExecutionSpec, NewProject, Paths, Profile, Request, Response,
-    ShellIntegrationStatus, SupervisorConfig, SupervisorUpdate, UpdateOptions, WebServer,
-    XdebugAction,
+    Cache, DaemonPhase, Database, ExecutionSpec, LeampError, NewProject, Paths, Profile,
+    ProjectFolderSummary, ProjectFolders, Request, Response, ShellIntegrationStatus,
+    SupervisorConfig, SupervisorUpdate, UpdateOptions, WebServer, XdebugAction,
     certificate::CaPaths,
     cms::CmsConnectionReport,
     copy, daemon_endpoint_absent,
@@ -604,6 +604,200 @@ enum ProjectCommand {
     /// Remove a project. Keep source files and databases.
     #[command(visible_alias = "delete")]
     Remove { name: String },
+    /// Group projects into one-level folders in the Projects view.
+    Folder {
+        #[command(subcommand)]
+        command: FolderCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum FolderCommand {
+    /// List project folders and their assigned projects.
+    #[command(visible_alias = "ls")]
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a folder and optionally assign projects to it.
+    Create {
+        name: String,
+        /// Project to place in the new folder; repeat for more.
+        #[arg(long = "project")]
+        projects: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rename a folder.
+    Rename {
+        folder: String,
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Delete a folder without removing its projects.
+    #[command(visible_aliases = ["remove", "rm"])]
+    Delete {
+        folder: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Move a project into a folder.
+    Assign {
+        project: String,
+        folder: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a project from its folder.
+    Unassign {
+        project: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn print_folder_summary(summary: &ProjectFolderSummary, json: bool) -> Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(summary)?);
+    } else if summary.projects.is_empty() {
+        println!("{} (0 projects)", summary.name);
+    } else {
+        println!("{} ({} projects)", summary.name, summary.projects.len());
+        for project in &summary.projects {
+            println!("  - {project}");
+        }
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "the CLI folder command dispatches all local folder operations in one place"
+)]
+fn folder_command(paths: &Paths, command: FolderCommand) -> Result<()> {
+    let projects =
+        leamp_core::projects::load_or_empty(paths).context("cannot read the project registry")?;
+    match command {
+        FolderCommand::List { json } => {
+            let folders = ProjectFolders::load(paths)?;
+            let summaries = folders.summaries(&projects);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&summaries)?);
+            } else if summaries.is_empty() {
+                println!("No project folders.");
+            } else {
+                for summary in &summaries {
+                    print_folder_summary(summary, false)?;
+                }
+            }
+        }
+        FolderCommand::Create {
+            name,
+            projects: project_names,
+            json,
+        } => {
+            let ids = project_names
+                .iter()
+                .map(|name| {
+                    projects
+                        .iter()
+                        .find(|project| project.name == *name)
+                        .map(|project| project.id)
+                        .ok_or_else(|| anyhow::anyhow!(LeampError::ProjectNotFound(name.clone())))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let summary = ProjectFolders::mutate(paths, |folders| {
+                let folder = folders.create(name.trim(), &ids)?;
+                let summary = folders.summary(&folder, &projects);
+                Ok((summary, true))
+            })?;
+            print_folder_summary(&summary, json)?;
+        }
+        FolderCommand::Rename { folder, name, json } => {
+            let summary = ProjectFolders::mutate(paths, |folders| {
+                let id = folders.resolve(&folder)?.id;
+                let renamed = folders.rename_folder(id, name.trim())?;
+                let summary = folders.summary(&renamed, &projects);
+                Ok((summary, true))
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                println!("Renamed folder to \"{}\".", summary.name);
+            }
+        }
+        FolderCommand::Delete { folder, json } => {
+            let summary = ProjectFolders::mutate(paths, |folders| {
+                let id = folders.resolve(&folder)?.id;
+                let deleted = folders.delete_folder(id)?;
+                let summary = folders.summary(&deleted, &projects);
+                Ok((summary, true))
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                println!(
+                    "Deleted folder \"{}\". Projects remain registered.",
+                    summary.name
+                );
+            }
+        }
+        FolderCommand::Assign {
+            project,
+            folder,
+            json,
+        } => {
+            let selected = projects
+                .iter()
+                .find(|candidate| candidate.name == project)
+                .ok_or_else(|| LeampError::ProjectNotFound(project.clone()))?;
+            let summary = ProjectFolders::mutate(paths, |folders| {
+                let folder_id = folders.resolve(&folder)?.id;
+                let target = folders
+                    .assign(selected.id, Some(folder_id))?
+                    .ok_or_else(|| LeampError::Config(format!("folder not found: {folder}")))?;
+                let summary = folders.summary(&target, &projects);
+                Ok((summary, true))
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                println!(
+                    "Assigned \"{}\" to folder \"{}\".",
+                    selected.name, summary.name
+                );
+            }
+        }
+        FolderCommand::Unassign { project, json } => {
+            let selected = projects
+                .iter()
+                .find(|candidate| candidate.name == project)
+                .ok_or_else(|| LeampError::ProjectNotFound(project.clone()))?;
+            let was_assigned = ProjectFolders::mutate(paths, |folders| {
+                if folders.folder_for(selected.id).is_some() {
+                    folders.assign(selected.id, None)?;
+                    Ok((true, true))
+                } else {
+                    Ok((false, false))
+                }
+            })?;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "project": selected.name,
+                        "folder": null,
+                    }))?
+                );
+            } else if was_assigned {
+                println!("Removed \"{}\" from its folder.", selected.name);
+            } else {
+                println!("\"{}\" is not in a folder.", selected.name);
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn project_status(paths: &Paths, name: &str) -> Result<leamp_core::ProjectStatus> {
@@ -947,6 +1141,10 @@ async fn async_main() -> Result<()> {
             }
         },
         CommandKind::Project { command } => match command {
+            ProjectCommand::Folder { command } => {
+                folder_command(&paths, command)?;
+                return Ok(());
+            }
             ProjectCommand::List { json: enabled } => {
                 json = enabled;
                 Request::ProjectList
@@ -3812,6 +4010,169 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn project_folder_commands_parse() {
+        let cli = Cli::try_parse_from([
+            "leamp",
+            "project",
+            "folder",
+            "create",
+            "Work",
+            "--project",
+            "alpha",
+            "--project",
+            "beta",
+            "--json",
+        ])
+        .unwrap();
+        match cli.command {
+            CommandKind::Project {
+                command:
+                    ProjectCommand::Folder {
+                        command:
+                            FolderCommand::Create {
+                                name,
+                                projects,
+                                json,
+                            },
+                    },
+            } => {
+                assert_eq!(name, "Work");
+                assert_eq!(projects, ["alpha", "beta"]);
+                assert!(json);
+            }
+            _ => panic!("expected project folder create"),
+        }
+        for args in [
+            &["leamp", "project", "folder", "list"][..],
+            &["leamp", "project", "folder", "rename", "Work", "Projects"],
+            &["leamp", "project", "folder", "delete", "Work"],
+            &["leamp", "project", "folder", "assign", "alpha", "Work"],
+            &["leamp", "project", "folder", "unassign", "alpha"],
+        ] {
+            assert!(Cli::try_parse_from(args).is_ok(), "{args:?}");
+        }
+    }
+
+    fn folder_fixture_project(paths: &Paths, base: &Path, name: &str) -> Project {
+        let source = base.join(name);
+        std::fs::create_dir_all(source.join("public")).unwrap();
+        let input: NewProject = serde_json::from_value(serde_json::json!({
+            "path": source,
+            "name": name,
+            "hostname": format!("{name}.test"),
+            "autostart": false,
+        }))
+        .unwrap();
+        let project = Project::from_new(input, &leamp_core::GlobalConfig::default()).unwrap();
+        leamp_core::projects::save(paths, &project).unwrap();
+        project
+    }
+
+    #[test]
+    fn project_folder_commands_manage_local_folders_without_daemon() {
+        let base = std::env::temp_dir().join(format!(
+            "leamp-cli-folders-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        paths.create().unwrap();
+        let alpha = folder_fixture_project(&paths, &base, "alpha");
+        let beta = folder_fixture_project(&paths, &base, "beta");
+
+        folder_command(
+            &paths,
+            FolderCommand::Create {
+                name: " Work ".into(),
+                projects: vec!["alpha".into()],
+                json: true,
+            },
+        )
+        .unwrap();
+        let folders = ProjectFolders::load(&paths).unwrap();
+        assert_eq!(folders.folders.len(), 1);
+        assert_eq!(folders.folders[0].name, "Work");
+        assert_eq!(folders.folders[0].projects, vec![alpha.id]);
+
+        assert!(
+            folder_command(
+                &paths,
+                FolderCommand::Create {
+                    name: "work".into(),
+                    projects: Vec::new(),
+                    json: false,
+                },
+            )
+            .is_err()
+        );
+        folder_command(
+            &paths,
+            FolderCommand::Rename {
+                folder: "Work".into(),
+                name: "Projects".into(),
+                json: false,
+            },
+        )
+        .unwrap();
+        folder_command(
+            &paths,
+            FolderCommand::Assign {
+                project: "beta".into(),
+                folder: "Projects".into(),
+                json: false,
+            },
+        )
+        .unwrap();
+        let folders = ProjectFolders::load(&paths).unwrap();
+        assert_eq!(folders.folders[0].name, "Projects");
+        assert_eq!(folders.folders[0].projects.len(), 2);
+        assert!(folders.folders[0].projects.contains(&alpha.id));
+        assert!(folders.folders[0].projects.contains(&beta.id));
+
+        folder_command(
+            &paths,
+            FolderCommand::Unassign {
+                project: "alpha".into(),
+                json: true,
+            },
+        )
+        .unwrap();
+        let folders = ProjectFolders::load(&paths).unwrap();
+        assert_eq!(folders.folders[0].projects, vec![beta.id]);
+
+        folder_command(&paths, FolderCommand::List { json: false }).unwrap();
+        folder_command(
+            &paths,
+            FolderCommand::Delete {
+                folder: "Projects".into(),
+                json: false,
+            },
+        )
+        .unwrap();
+        assert!(ProjectFolders::load(&paths).unwrap().folders.is_empty());
+        assert_eq!(leamp_core::projects::load(&paths).unwrap().len(), 2);
+        let error = folder_command(
+            &paths,
+            FolderCommand::Assign {
+                project: "missing".into(),
+                folder: "Projects".into(),
+                json: false,
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Project not found"), "{error}");
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

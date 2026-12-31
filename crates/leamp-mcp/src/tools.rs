@@ -5,9 +5,10 @@
 //! helper, mirroring what the desktop application and the `leamp` CLI do.
 
 use leamp_core::{
-    Cache, Database, ExecutionSpec, GlobalConfig, NewProject, Paths, PhpSettings,
-    PhpSettingsUpdate, Profile, Request, Response, ShellIntegrationStatus, SupervisorConfig,
-    SupervisorUpdate, UpdateOptions, WebServer, XdebugAction, copy, daemon_endpoint_absent,
+    Cache, Database, ExecutionSpec, GlobalConfig, LeampError, NewProject, Paths, PhpSettings,
+    PhpSettingsUpdate, Profile, Project, ProjectFolders, Request, Response, ShellIntegrationStatus,
+    SupervisorConfig, SupervisorUpdate, UpdateOptions, Uuid, WebServer, XdebugAction, copy,
+    daemon_endpoint_absent,
     database::SnapshotSelector,
     hosts::{HostsSync, HostsSyncLock},
     parse_cron_line, send_request, update_input, validate_php_version,
@@ -47,6 +48,10 @@ pub(crate) fn definitions() -> Value {
     let name_property = json!({
         "type": "string",
         "description": "Project name as reported by leamp_projects_list",
+    });
+    let folder_property = json!({
+        "type": "string",
+        "description": "Folder name or id as reported by leamp_project_folders_list",
     });
     json!([
         {
@@ -450,6 +455,86 @@ pub(crate) fn definitions() -> Value {
             },
         },
         {
+            "name": "leamp_project_folders_list",
+            "description": "List one-level project folders and the projects assigned to them. Folders are local metadata and work while LEAMP is stopped.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "leamp_project_folder_create",
+            "description": "Create a one-level project folder, optionally assigning existing projects to it and moving them from any previous folder. Folders are local metadata and work while LEAMP is stopped.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Folder name, up to 64 characters, without slashes",
+                    },
+                    "projects": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Project names to place in the new folder",
+                    },
+                },
+                "required": ["name"],
+            },
+        },
+        {
+            "name": "leamp_project_folder_update",
+            "description": "Rename a project folder and/or replace its assigned projects. Omitted fields stay unchanged; an empty projects array clears the folder while keeping it. Projects move from any previous folder.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "folder": folder_property,
+                    "name": {
+                        "type": "string",
+                        "description": "New folder name; omit to keep the current one",
+                    },
+                    "projects": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Replacement project names; omit to keep current assignments",
+                    },
+                },
+                "required": ["folder"],
+            },
+        },
+        {
+            "name": "leamp_project_folder_delete",
+            "description": "Delete a project folder without deleting or ungrouping its projects from LEAMP. Requires confirm: true.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "folder": folder_property,
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true to acknowledge deleting the folder",
+                    },
+                },
+                "required": ["folder", "confirm"],
+            },
+        },
+        {
+            "name": "leamp_project_folder_assign",
+            "description": "Move a project into a project folder, removing it from any previous folder. Folders are local metadata and work while LEAMP is stopped.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": name_property,
+                    "folder": folder_property,
+                },
+                "required": ["project", "folder"],
+            },
+        },
+        {
+            "name": "leamp_project_folder_unassign",
+            "description": "Remove a project from its project folder without removing the project or the folder. Folders are local metadata and work while LEAMP is stopped.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "project": name_property },
+                "required": ["project"],
+            },
+        },
+        {
             "name": "leamp_ca_status",
             "description": "Check HTTPS certificate files and trust status.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -745,6 +830,12 @@ pub(crate) async fn call(name: &str, arguments: &Value) -> Result<String, String
         "leamp_project_restart" => project_action(arguments, "restart").await,
         "leamp_project_environment" => project_environment(arguments).await,
         "leamp_project_exec" => project_exec(arguments).await,
+        "leamp_project_folders_list" => project_folders_list(),
+        "leamp_project_folder_create" => project_folder_create(arguments),
+        "leamp_project_folder_update" => project_folder_update(arguments),
+        "leamp_project_folder_delete" => project_folder_delete(arguments),
+        "leamp_project_folder_assign" => project_folder_assign(arguments),
+        "leamp_project_folder_unassign" => project_folder_unassign(arguments),
         "leamp_ca_status" => ca_status().await,
         "leamp_ca_install" => ca_install().await,
         "leamp_ca_repair" => ca_repair().await,
@@ -1166,6 +1257,170 @@ async fn project_remove(arguments: &Value) -> Result<String, String> {
         append_hosts_outcome(&mut output).await;
     }
     render(&output)
+}
+
+/// Lists every project folder with project names resolved from the local registry.
+fn project_folders_list() -> Result<String, String> {
+    let paths = paths()?;
+    project_folders_list_for(&paths)
+}
+
+fn project_folders_list_for(paths: &Paths) -> Result<String, String> {
+    let projects = folder_projects(paths)?;
+    let folders = ProjectFolders::load(paths).map_err(|error| folder_error(&error))?;
+    render(&folders.summaries(&projects))
+}
+
+/// Creates a one-level project folder with optional initial project assignments.
+fn project_folder_create(arguments: &Value) -> Result<String, String> {
+    let paths = paths()?;
+    project_folder_create_for(&paths, arguments)
+}
+
+fn project_folder_create_for(paths: &Paths, arguments: &Value) -> Result<String, String> {
+    let name = required_string(arguments, "name")?;
+    let project_names = string_array(arguments, "projects")?;
+    let projects = folder_projects(paths)?;
+    let ids = folder_project_ids(&projects, &project_names)?;
+    let summary = ProjectFolders::mutate(paths, |folders| {
+        let folder = folders.create(name.trim(), &ids)?;
+        let summary = folders.summary(&folder, &projects);
+        Ok((summary, true))
+    })
+    .map_err(|error| folder_error(&error))?;
+    render(&summary)
+}
+
+/// Renames a folder and/or replaces its assigned projects.
+fn project_folder_update(arguments: &Value) -> Result<String, String> {
+    let paths = paths()?;
+    project_folder_update_for(&paths, arguments)
+}
+
+fn project_folder_update_for(paths: &Paths, arguments: &Value) -> Result<String, String> {
+    let selector = required_string(arguments, "folder")?;
+    let name = optional_string(arguments, "name")?;
+    let project_names = if is_supplied(arguments, "projects") {
+        Some(string_array(arguments, "projects")?)
+    } else {
+        None
+    };
+    if name.is_none() && project_names.is_none() {
+        return Err("no folder changes were supplied to update".to_owned());
+    }
+    let projects = folder_projects(paths)?;
+    let ids = project_names
+        .as_deref()
+        .map(|names| folder_project_ids(&projects, names))
+        .transpose()?;
+    let summary = ProjectFolders::mutate(paths, |folders| {
+        let id = folders.resolve(&selector)?.id;
+        if let Some(new_name) = &name {
+            folders.rename_folder(id, new_name.trim())?;
+        }
+        if let Some(ids) = &ids {
+            folders.set_projects(id, ids)?;
+        }
+        let updated = folders
+            .folder(id)
+            .cloned()
+            .ok_or_else(|| LeampError::Config(format!("folder not found: {selector}")))?;
+        let summary = folders.summary(&updated, &projects);
+        Ok((summary, true))
+    })
+    .map_err(|error| folder_error(&error))?;
+    render(&summary)
+}
+
+/// Deletes a folder after explicit confirmation, keeping its projects.
+fn project_folder_delete(arguments: &Value) -> Result<String, String> {
+    require_confirm(arguments)?;
+    let paths = paths()?;
+    project_folder_delete_for(&paths, arguments)
+}
+
+fn project_folder_delete_for(paths: &Paths, arguments: &Value) -> Result<String, String> {
+    let selector = required_string(arguments, "folder")?;
+    let projects = folder_projects(paths)?;
+    let summary = ProjectFolders::mutate(paths, |folders| {
+        let id = folders.resolve(&selector)?.id;
+        let deleted = folders.delete_folder(id)?;
+        let summary = folders.summary(&deleted, &projects);
+        Ok((summary, true))
+    })
+    .map_err(|error| folder_error(&error))?;
+    render(&summary)
+}
+
+/// Moves one project into a folder, removing any previous assignment.
+fn project_folder_assign(arguments: &Value) -> Result<String, String> {
+    let paths = paths()?;
+    project_folder_assign_for(&paths, arguments)
+}
+
+fn project_folder_assign_for(paths: &Paths, arguments: &Value) -> Result<String, String> {
+    let project_name = required_string(arguments, "project")?;
+    let folder_selector = required_string(arguments, "folder")?;
+    let projects = folder_projects(paths)?;
+    let project = folder_project(&projects, &project_name)?;
+    let summary = ProjectFolders::mutate(paths, |folders| {
+        let folder_id = folders.resolve(&folder_selector)?.id;
+        let updated = folders
+            .assign(project.id, Some(folder_id))?
+            .ok_or_else(|| LeampError::Config(format!("folder not found: {folder_selector}")))?;
+        let summary = folders.summary(&updated, &projects);
+        Ok((summary, true))
+    })
+    .map_err(|error| folder_error(&error))?;
+    render(&summary)
+}
+
+/// Removes a project from its folder without deleting the folder or project.
+fn project_folder_unassign(arguments: &Value) -> Result<String, String> {
+    let paths = paths()?;
+    project_folder_unassign_for(&paths, arguments)
+}
+
+fn project_folder_unassign_for(paths: &Paths, arguments: &Value) -> Result<String, String> {
+    let project_name = required_string(arguments, "project")?;
+    let projects = folder_projects(paths)?;
+    let project = folder_project(&projects, &project_name)?;
+    ProjectFolders::mutate(paths, |folders| {
+        if folders.folder_for(project.id).is_some() {
+            folders.assign(project.id, None)?;
+            Ok(((), true))
+        } else {
+            Ok(((), false))
+        }
+    })
+    .map_err(|error| folder_error(&error))?;
+    render(&json!({ "project": project.name, "folder": null }))
+}
+
+fn folder_error(error: &LeampError) -> String {
+    format!("{}: {error}", error.code())
+}
+
+fn folder_projects(paths: &Paths) -> Result<Vec<Project>, String> {
+    leamp_core::projects::load_or_empty(paths)
+        .map_err(|error| format!("cannot read the project registry: {error}"))
+}
+
+fn folder_project<'a>(projects: &'a [Project], name: &str) -> Result<&'a Project, String> {
+    projects
+        .iter()
+        .find(|project| project.name == name)
+        .ok_or_else(|| {
+            let error = LeampError::ProjectNotFound(name.to_owned());
+            folder_error(&error)
+        })
+}
+
+fn folder_project_ids(projects: &[Project], names: &[String]) -> Result<Vec<Uuid>, String> {
+    names
+        .iter()
+        .map(|name| folder_project(projects, name).map(|project| project.id))
+        .collect()
 }
 
 /// Starts, stops, or restarts one project.
@@ -2112,7 +2367,7 @@ mod tests {
     fn definitions_cover_every_documented_tool() {
         let tools = definitions();
         let tools = tools.as_array().expect("definitions is an array");
-        assert_eq!(tools.len(), 37);
+        assert_eq!(tools.len(), 43);
         let find = |name: &str| {
             tools
                 .iter()
@@ -2144,6 +2399,12 @@ mod tests {
             "leamp_ca_repair",
             "leamp_ca_remove",
             "leamp_data_purge",
+            "leamp_project_folders_list",
+            "leamp_project_folder_create",
+            "leamp_project_folder_update",
+            "leamp_project_folder_delete",
+            "leamp_project_folder_assign",
+            "leamp_project_folder_unassign",
         ] {
             find(name);
         }
@@ -2162,6 +2423,7 @@ mod tests {
         for name in [
             "leamp_daemon_shutdown",
             "leamp_project_remove",
+            "leamp_project_folder_delete",
             "leamp_shell_integration_remove",
             "leamp_ca_remove",
         ] {
@@ -2263,6 +2525,7 @@ mod tests {
             project_remove(&json!({ "name": "demo" }))
                 .await
                 .unwrap_err(),
+            project_folder_delete(&json!({ "folder": "Work" })).unwrap_err(),
             shell_integration_remove(&json!({})).await.unwrap_err(),
             cms_connection(&json!({ "project": "demo", "action": "apply" }))
                 .await
@@ -2462,6 +2725,112 @@ mod tests {
         assert!(error.contains("integer"), "{error}");
         let error = logs(&json!({ "file": "demo.log", "lines": "5" })).unwrap_err();
         assert!(error.contains("integer"), "{error}");
+    }
+
+    fn save_test_project(paths: &Paths, base: &std::path::Path, name: &str) -> Project {
+        let root = base.join(name);
+        std::fs::create_dir_all(root.join("public")).unwrap();
+        let input: NewProject = serde_json::from_value(json!({
+            "path": root,
+            "name": name,
+            "hostname": format!("{name}.test"),
+            "autostart": false,
+        }))
+        .unwrap();
+        let project = Project::from_new(input, &GlobalConfig::default()).unwrap();
+        leamp_core::projects::save(paths, &project).unwrap();
+        project
+    }
+
+    #[test]
+    fn folder_tools_manage_local_metadata_without_daemon() {
+        let (paths, base) = temp_paths("folders");
+        paths.create().unwrap();
+        let first = save_test_project(&paths, &base, "alpha");
+        let second = save_test_project(&paths, &base, "beta");
+
+        let created: Value = serde_json::from_str(
+            &project_folder_create_for(&paths, &json!({ "name": " Work ", "projects": ["alpha"] }))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(created["name"], "Work");
+        assert_eq!(created["projects"], json!(["alpha"]));
+        assert!(created["id"].as_str().is_some());
+
+        let listed: Value =
+            serde_json::from_str(&project_folders_list_for(&paths).unwrap()).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["projects"], json!(["alpha"]));
+
+        let updated: Value = serde_json::from_str(
+            &project_folder_update_for(
+                &paths,
+                &json!({ "folder": "work", "name": "Projects", "projects": ["beta"] }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(updated["name"], "Projects");
+        assert_eq!(updated["projects"], json!(["beta"]));
+
+        let assigned: Value = serde_json::from_str(
+            &project_folder_assign_for(
+                &paths,
+                &json!({ "project": "alpha", "folder": "Projects" }),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(assigned["projects"], json!(["alpha", "beta"]));
+
+        let unassigned: Value = serde_json::from_str(
+            &project_folder_unassign_for(&paths, &json!({ "project": "alpha" })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(unassigned, json!({ "project": "alpha", "folder": null }));
+        let listed: Value =
+            serde_json::from_str(&project_folders_list_for(&paths).unwrap()).unwrap();
+        assert_eq!(listed[0]["projects"], json!(["beta"]));
+
+        let deleted: Value = serde_json::from_str(
+            &project_folder_delete_for(&paths, &json!({ "folder": "Projects" })).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(deleted["name"], "Projects");
+        assert_eq!(
+            serde_json::from_str::<Value>(&project_folders_list_for(&paths).unwrap()).unwrap(),
+            json!([])
+        );
+        assert_eq!(leamp_core::projects::load(&paths).unwrap().len(), 2);
+        assert_eq!(first.id, projects_id(&paths, "alpha"));
+        assert_eq!(second.id, projects_id(&paths, "beta"));
+
+        assert!(
+            project_folder_create_for(&paths, &json!({ "name": "Empty", "projects": ["missing"] }))
+                .unwrap_err()
+                .contains("missing")
+        );
+        assert!(
+            project_folder_update_for(&paths, &json!({ "folder": "Missing", "name": "X" }))
+                .unwrap_err()
+                .contains("folder not found")
+        );
+        assert!(
+            project_folder_update_for(&paths, &json!({ "folder": "Missing" }))
+                .unwrap_err()
+                .contains("no folder changes")
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    fn projects_id(paths: &Paths, name: &str) -> Uuid {
+        leamp_core::projects::load(paths)
+            .unwrap()
+            .into_iter()
+            .find(|project| project.name == name)
+            .unwrap()
+            .id
     }
 
     #[test]

@@ -861,6 +861,14 @@ async fn execute(request: Request, state: &Arc<State>) -> leamp_core::Result<Res
             state.clear_restore_failure(&name);
             state.clear_pending_host_sync(&name);
             fs::remove_file(state.paths.project_file(project.id))?;
+            if let Err(error) =
+                leamp_core::project_folders::ProjectFolders::remove_project_reference(
+                    &state.paths,
+                    project.id,
+                )
+            {
+                warn!(%error, project = %name, "could not remove the project from its folder");
+            }
             state.database_locks.lock().await.remove(&name);
             state
                 .cron_last_minute
@@ -2320,21 +2328,16 @@ fn shutdown_services(state: &State) -> leamp_core::Result<()> {
     if let Err(error) = write_routes(state, &BTreeSet::new()) {
         failures.push(error.to_string());
     }
+    let mut units = BTreeSet::new();
     match load_projects(&state.paths) {
         Ok(projects) => {
             for project in projects {
-                if let Err(error) = Services::stop_supervisor(&project) {
-                    failures.push(error.to_string());
+                units.insert(services::supervisor_unit(&project));
+                if project.cache == leamp_core::Cache::Redis {
+                    units.insert(services::redis_unit(&project));
                 }
-                if project.cache == leamp_core::Cache::Redis
-                    && let Err(error) = Services::stop_redis(&project)
-                {
-                    failures.push(error.to_string());
-                }
-                if project.mail
-                    && let Err(error) = Services::stop_mailpit(&project)
-                {
-                    failures.push(error.to_string());
+                if project.mail {
+                    units.insert(services::mailpit_unit(&project));
                 }
             }
         }
@@ -2343,26 +2346,17 @@ fn shutdown_services(state: &State) -> leamp_core::Result<()> {
     // A malformed or deleted project file must not hide a live worker, Redis
     // or Mailpit instance. Native inventory retains the ownership boundary.
     match backend::project_units(&state.paths) {
-        Ok(units) => {
-            for unit in units {
-                record(
-                    &mut failures,
-                    &format!("stop {unit}"),
-                    Services::stop(&unit),
-                );
-            }
-        }
+        Ok(found) => units.extend(found),
         Err(error) => failures.push(error.to_string()),
     }
     for version in leamp_core::PHP_VERSIONS {
-        if let Err(error) = Services::stop(&php_unit(version)) {
-            failures.push(error.to_string());
-        }
+        units.insert(php_unit(version));
     }
     for unit in ["leamp-gateway", "leamp-nginx", "leamp-apache"] {
-        if let Err(error) = Services::stop(unit) {
-            failures.push(error.to_string());
-        }
+        units.insert(unit.to_owned());
+    }
+    if let Err(error) = backend::stop_many(&units) {
+        failures.push(format!("stop services: {error}"));
     }
     for database in [
         leamp_core::Database::Mariadb,

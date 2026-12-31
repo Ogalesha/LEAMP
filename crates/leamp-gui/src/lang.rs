@@ -564,6 +564,458 @@ impl Lang {
         self.nav_projects()
     }
 
+    pub fn folders_all(self) -> &'static str {
+        match self {
+            Self::English => "All projects",
+            Self::Italiano => "Tutti i progetti",
+            Self::Shqip => "Të gjitha projektet",
+            Self::Spanish => "Todos los proyectos",
+            Self::French => "Tous les projets",
+            Self::Portuguese => "Todos os projetos",
+            Self::Russian => "Все проекты",
+            Self::Polish => "Wszystkie projekty",
+            Self::Ukrainian => "Усі проєкти",
+            Self::Turkish => "Tüm projeler",
+            Self::Greek => "Όλα τα έργα",
+            Self::Hindi => "सभी प्रोजेक्ट",
+            Self::Chinese => "所有项目",
+            Self::Swedish => "Alla projekt",
+        }
+    }
+
+    pub fn folder_new(self) -> &'static str {
+        match self {
+            Self::English => "New folder",
+            Self::Italiano => "Nuova cartella",
+            Self::Shqip => "Dosje e re",
+            Self::Spanish => "Nueva carpeta",
+            Self::French => "Nouveau dossier",
+            Self::Portuguese => "Nova pasta",
+            Self::Russian => "Новая папка",
+            Self::Polish => "Nowy folder",
+            Self::Ukrainian => "Нова папка",
+            Self::Turkish => "Yeni klasör",
+            Self::Greek => "Νέος φάκελος",
+            Self::Hindi => "नया फ़ोल्डर",
+            Self::Chinese => "新建文件夹",
+            Self::Swedish => "Ny mapp",
+        }
+    }
+
+    pub fn folder_edit(self) -> &'static str {
+        match self {
+            Self::English => "Edit folder",
+            Self::Italiano => "Modifica cartella",
+            Self::Shqip => "Ndrysho dosjen",
+            Self::Spanish => "Editar carpeta",
+            Self::French => "Modifier le dossier",
+            Self::Portuguese => "Editar pasta",
+            Self::Russian => "Изменить папку",
+            Self::Polish => "Edytuj folder",
+            Self::Ukrainian => "Редагувати папку",
+            Self::Turkish => "Klasörü düzenle",
+            Self::Greek => "Επεξεργασία φακέλου",
+            Self::Hindi => "फ़ोल्डर संपादित करें",
+            Self::Chinese => "编辑文件夹",
+            Self::Swedish => "Redigera mapp",
+        }
+    }
+
+    pub fn folder_delete(self) -> &'static str {
+        match self {
+            Self::English => "Delete folder",
+            Self::Italiano => "Elimina cartella",
+            Self::Shqip => "Fshi dosjen",
+            Self::Spanish => "Eliminar carpeta",
+            Self::French => "Supprimer le dossier",
+            Self::Portuguese => "Excluir pasta",
+            Self::Russian => "Удалить папку",
+            Self::Polish => "Usuń folder",
+            Self::Ukrainian => "Видалити папку",
+            Self::Turkish => "Klasörü sil",
+            Self::Greek => "Διαγραφή φακέλου",
+            Self::Hindi => "फ़ोल्डर हटाएँ",
+            Self::Chinese => "删除文件夹",
+            Self::Swedish => "Ta bort mapp",
+        }
+    }
+
+    pub fn folder_create(self) -> &'static str {
+        match self {
+            Self::English => "Create folder",
+            Self::Italiano => "Crea cartella",
+            Self::Shqip => "Krijo dosje",
+            Self::Spanish => "Crear carpeta",
+            Self::French => "Créer le dossier",
+            Self::Portuguese => "Criar pasta",
+            Self::Russian => "Создать папку",
+            Self::Polish => "Utwórz folder",
+            Self::Ukrainian => "Створити папку",
+            Self::Turkish => "Klasör oluştur",
+            Self::Greek => "Δημιουργία φακέλου",
+            Self::Hindi => "फ़ोल्डर बनाएँ",
+            Self::Chinese => "创建文件夹",
+            Self::Swedish => "Skapa mapp",
+        }
+    }
+
+    pub fn folder_name(self) -> &'static str {
+        match self {
+            Self::English => "Folder name",
+            Self::Italiano => "Nome cartella",
+            Self::Shqip => "Emri i dosjes",
+            Self::Spanish => "Nombre de la carpeta",
+            Self::French => "Nom du dossier",
+            Self::Portuguese => "Nome da pasta",
+            Self::Russian => "Имя папки",
+            Self::Polish => "Nazwa folderu",
+            Self::Ukrainian => "Назва папки",
+            Self::Turkish => "Klasör adı",
+            Self::Greek => "Όνομα φακέλου",
+            Self::Hindi => "फ़ोल्डर का नाम",
+            Self::Chinese => "文件夹名称",
+            Self::Swedish => "Mappnamn",
+        }
+    }
+
+    pub fn folder_none(self) -> &'static str {
+        match self {
+            Self::English => "No folder",
+            Self::Italiano => "Nessuna cartella",
+            Self::Shqip => "Pa dosje",
+            Self::Spanish => "Sin carpeta",
+            Self::French => "Aucun dossier",
+            Self::Portuguese => "Sem pasta",
+            Self::Russian => "Без папки",
+            Self::Polish => "Brak folderu",
+            Self::Ukrainian => "Без папки",
+            Self::Turkish => "Klasör yok",
+            Self::Greek => "Χωρίς φάκελο",
+            Self::Hindi => "कोई फ़ोल्डर नहीं",
+            Self::Chinese => "无文件夹",
+            Self::Swedish => "Ingen mapp",
+        }
+    }
+
+    pub fn folder_move_to(self) -> &'static str {
+        match self {
+            Self::English => "Move to folder",
+            Self::Italiano => "Sposta in cartella",
+            Self::Shqip => "Zhvendos në dosje",
+            Self::Spanish => "Mover a carpeta",
+            Self::French => "Déplacer vers le dossier",
+            Self::Portuguese => "Mover para pasta",
+            Self::Russian => "Переместить в папку",
+            Self::Polish => "Przenieś do folderu",
+            Self::Ukrainian => "Перемістити в папку",
+            Self::Turkish => "Klasöre taşı",
+            Self::Greek => "Μετακίνηση σε φάκελο",
+            Self::Hindi => "फ़ोल्डर में ले जाएँ",
+            Self::Chinese => "移动到文件夹",
+            Self::Swedish => "Flytta till mapp",
+        }
+    }
+
+    pub fn folder_empty(self) -> &'static str {
+        match self {
+            Self::English => "No projects in this folder.",
+            Self::Italiano => "Nessun progetto in questa cartella.",
+            Self::Shqip => "Nuk ka projekte në këtë dosje.",
+            Self::Spanish => "No hay proyectos en esta carpeta.",
+            Self::French => "Aucun projet dans ce dossier.",
+            Self::Portuguese => "Não há projetos nesta pasta.",
+            Self::Russian => "В этой папке нет проектов.",
+            Self::Polish => "Brak projektów w tym folderze.",
+            Self::Ukrainian => "У цій папці немає проєктів.",
+            Self::Turkish => "Bu klasörde proje yok.",
+            Self::Greek => "Δεν υπάρχουν έργα σε αυτόν τον φάκελο.",
+            Self::Hindi => "इस फ़ोल्डर में कोई प्रोजेक्ट नहीं है।",
+            Self::Chinese => "此文件夹中没有项目。",
+            Self::Swedish => "Inga projekt i den här mappen.",
+        }
+    }
+
+    pub fn folder_delete_body(self, name: &str) -> String {
+        match self {
+            Self::English => format!(
+                "Delete the folder \"{name}\"? Projects stay in LEAMP and become ungrouped."
+            ),
+            Self::Italiano => format!(
+                "Eliminare la cartella \"{name}\"? I progetti restano in LEAMP e non saranno più raggruppati."
+            ),
+            Self::Shqip => format!(
+                "Të fshihet dosja \"{name}\"? Projektet mbeten në LEAMP dhe nuk grupohen më."
+            ),
+            Self::Spanish => format!(
+                "¿Eliminar la carpeta \"{name}\"? Los proyectos permanecen en LEAMP y quedan sin grupo."
+            ),
+            Self::French => format!(
+                "Supprimer le dossier « {name} » ? Les projets restent dans LEAMP et ne sont plus regroupés."
+            ),
+            Self::Portuguese => format!(
+                "Excluir a pasta \"{name}\"? Os projetos permanecem no LEAMP e ficam sem pasta."
+            ),
+            Self::Russian => {
+                format!("Удалить папку «{name}»? Проекты останутся в LEAMP и станут без папки.")
+            }
+            Self::Polish => {
+                format!("Usunąć folder „{name}”? Projekty pozostaną w LEAMP i nie będą zgrupowane.")
+            }
+            Self::Ukrainian => {
+                format!("Видалити папку «{name}»? Проєкти залишаться в LEAMP і стануть без папки.")
+            }
+            Self::Turkish => {
+                format!("\"{name}\" klasörü silinsin mi? Projeler LEAMP'te kalır ve gruplanmaz.")
+            }
+            Self::Greek => {
+                format!("Διαγραφή του φακέλου «{name}»; Τα έργα παραμένουν στο LEAMP χωρίς ομάδα.")
+            }
+            Self::Hindi => {
+                format!("फ़ोल्डर \"{name}\" हटाएँ? प्रोजेक्ट LEAMP में रहेंगे और समूह से बाहर हो जाएँगे।")
+            }
+            Self::Chinese => format!("删除文件夹“{name}”？项目仍保留在 LEAMP 中，但不再分组。"),
+            Self::Swedish => format!(
+                "Ta bort mappen \"{name}\"? Projekten stannar i LEAMP och blir ogrupperade."
+            ),
+        }
+    }
+
+    pub fn folder_name_required(self) -> &'static str {
+        match self {
+            Self::English => "Enter a folder name.",
+            Self::Italiano => "Inserisci un nome per la cartella.",
+            Self::Shqip => "Vendos një emër për dosjen.",
+            Self::Spanish => "Introduce un nombre para la carpeta.",
+            Self::French => "Saisissez un nom pour le dossier.",
+            Self::Portuguese => "Informe um nome para a pasta.",
+            Self::Russian => "Введите имя папки.",
+            Self::Polish => "Wpisz nazwę folderu.",
+            Self::Ukrainian => "Введіть назву папки.",
+            Self::Turkish => "Bir klasör adı girin.",
+            Self::Greek => "Εισαγάγετε όνομα φακέλου.",
+            Self::Hindi => "फ़ोल्डर का नाम दर्ज करें।",
+            Self::Chinese => "请输入文件夹名称。",
+            Self::Swedish => "Ange ett mappnamn.",
+        }
+    }
+
+    pub fn folder_name_exists(self) -> &'static str {
+        match self {
+            Self::English => "A folder with this name already exists.",
+            Self::Italiano => "Esiste già una cartella con questo nome.",
+            Self::Shqip => "Një dosje me këtë emër ekziston tashmë.",
+            Self::Spanish => "Ya existe una carpeta con este nombre.",
+            Self::French => "Un dossier portant ce nom existe déjà.",
+            Self::Portuguese => "Já existe uma pasta com este nome.",
+            Self::Russian => "Папка с таким именем уже существует.",
+            Self::Polish => "Folder o tej nazwie już istnieje.",
+            Self::Ukrainian => "Папка з такою назвою вже існує.",
+            Self::Turkish => "Bu adla bir klasör zaten var.",
+            Self::Greek => "Υπάρχει ήδη φάκελος με αυτό το όνομα.",
+            Self::Hindi => "इस नाम का फ़ोल्डर पहले से मौजूद है।",
+            Self::Chinese => "已存在同名文件夹。",
+            Self::Swedish => "Det finns redan en mapp med det här namnet.",
+        }
+    }
+
+    pub fn folder_projects(self) -> &'static str {
+        match self {
+            Self::English => "Projects in this folder",
+            Self::Italiano => "Progetti in questa cartella",
+            Self::Shqip => "Projektet në këtë dosje",
+            Self::Spanish => "Proyectos en esta carpeta",
+            Self::French => "Projets dans ce dossier",
+            Self::Portuguese => "Projetos nesta pasta",
+            Self::Russian => "Проекты в этой папке",
+            Self::Polish => "Projekty w tym folderze",
+            Self::Ukrainian => "Проєкти в цій папці",
+            Self::Turkish => "Bu klasördeki projeler",
+            Self::Greek => "Έργα σε αυτόν τον φάκελο",
+            Self::Hindi => "इस फ़ोल्डर के प्रोजेक्ट",
+            Self::Chinese => "此文件夹中的项目",
+            Self::Swedish => "Projekt i den här mappen",
+        }
+    }
+
+    pub fn folder_projects_hint(self) -> &'static str {
+        match self {
+            Self::English => {
+                "A project can belong to one folder. Checking it here moves it from another folder."
+            }
+            Self::Italiano => {
+                "Un progetto può stare in una sola cartella. Se lo selezioni qui, viene spostato da un'altra cartella."
+            }
+            Self::Shqip => {
+                "Një projekt mund t'i përkasë vetëm një dosjeje. Duke e zgjedhur këtu, zhvendoset nga një dosje tjetër."
+            }
+            Self::Spanish => {
+                "Un proyecto solo puede pertenecer a una carpeta. Si lo marcas aquí, se mueve desde otra carpeta."
+            }
+            Self::French => {
+                "Un projet ne peut appartenir qu’à un seul dossier. Le cocher ici le déplace depuis un autre dossier."
+            }
+            Self::Portuguese => {
+                "Um projeto só pode pertencer a uma pasta. Ao selecioná-lo aqui, é movido de outra pasta."
+            }
+            Self::Russian => {
+                "Проект может входить только в одну папку. Если отметить его здесь, он будет перемещён из другой папки."
+            }
+            Self::Polish => {
+                "Projekt może należeć tylko do jednego folderu. Zaznaczenie go tutaj przenosi go z innego folderu."
+            }
+            Self::Ukrainian => {
+                "Проєкт може належати лише до однієї папки. Якщо позначити його тут, його буде переміщено з іншої папки."
+            }
+            Self::Turkish => {
+                "Bir proje yalnızca bir klasöre ait olabilir. Buradan seçmek onu başka bir klasörden taşır."
+            }
+            Self::Greek => {
+                "Ένα έργο μπορεί να ανήκει σε έναν μόνο φάκελο. Αν το επιλέξετε εδώ, μετακινείται από άλλον φάκελο."
+            }
+            Self::Hindi => {
+                "एक प्रोजेक्ट केवल एक फ़ोल्डर में हो सकता है। यहाँ चुनने पर इसे दूसरे फ़ोल्डर से ले जाया जाएगा।"
+            }
+            Self::Chinese => "一个项目只能属于一个文件夹。在此勾选会将其从另一个文件夹移过来。",
+            Self::Swedish => {
+                "Ett projekt kan bara tillhöra en mapp. Om du markerar det här flyttas det från en annan mapp."
+            }
+        }
+    }
+
+    pub fn folder_name_invalid(self) -> &'static str {
+        match self {
+            Self::English => {
+                "Use a name without slashes or control characters, up to 64 characters."
+            }
+            Self::Italiano => {
+                "Usa un nome senza barre né caratteri di controllo, fino a 64 caratteri."
+            }
+            Self::Shqip => {
+                "Përdor një emër pa pjerrësi ose karaktere kontrolli, deri në 64 karaktere."
+            }
+            Self::Spanish => {
+                "Usa un nombre sin barras ni caracteres de control, de hasta 64 caracteres."
+            }
+            Self::French => {
+                "Utilisez un nom sans barres obliques ni caractères de contrôle, jusqu’à 64 caractères."
+            }
+            Self::Portuguese => {
+                "Use um nome sem barras nem caracteres de controlo, com até 64 caracteres."
+            }
+            Self::Russian => {
+                "Используйте имя без косых черт и управляющих символов, до 64 символов."
+            }
+            Self::Polish => "Użyj nazwy bez ukośników i znaków sterujących, do 64 znaków.",
+            Self::Ukrainian => {
+                "Використайте назву без скісних рисок і керівних символів, до 64 символів."
+            }
+            Self::Turkish => {
+                "Eğik çizgi veya denetim karakteri olmayan, en fazla 64 karakterlik bir ad kullanın."
+            }
+            Self::Greek => {
+                "Χρησιμοποιήστε όνομα χωρίς κάθετες ή χαρακτήρες ελέγχου, έως 64 χαρακτήρες."
+            }
+            Self::Hindi => "स्लैश या नियंत्रण वर्णों के बिना, 64 वर्णों तक का नाम उपयोग करें।",
+            Self::Chinese => "请使用不含斜杠或控制字符、最多 64 个字符的名称。",
+            Self::Swedish => "Använd ett namn utan snedstreck eller styrtecken, högst 64 tecken.",
+        }
+    }
+
+    pub fn folders_load_failed(self) -> &'static str {
+        match self {
+            Self::English => "Could not load project folders.",
+            Self::Italiano => "Impossibile caricare le cartelle dei progetti.",
+            Self::Shqip => "Nuk u ngarkuan dot dosjet e projekteve.",
+            Self::Spanish => "No se pudieron cargar las carpetas de proyectos.",
+            Self::French => "Impossible de charger les dossiers de projets.",
+            Self::Portuguese => "Não foi possível carregar as pastas de projetos.",
+            Self::Russian => "Не удалось загрузить папки проектов.",
+            Self::Polish => "Nie udało się wczytać folderów projektów.",
+            Self::Ukrainian => "Не вдалося завантажити папки проєктів.",
+            Self::Turkish => "Proje klasörleri yüklenemedi.",
+            Self::Greek => "Δεν ήταν δυνατή η φόρτωση των φακέλων έργων.",
+            Self::Hindi => "प्रोजेक्ट फ़ोल्डर लोड नहीं हो सके।",
+            Self::Chinese => "无法加载项目文件夹。",
+            Self::Swedish => "Det gick inte att läsa in projektmappar.",
+        }
+    }
+
+    pub fn notice_folder_created(self) -> &'static str {
+        match self {
+            Self::English => "Folder created",
+            Self::Italiano => "Cartella creata",
+            Self::Shqip => "Dosja u krijua",
+            Self::Spanish => "Carpeta creada",
+            Self::French => "Dossier créé",
+            Self::Portuguese => "Pasta criada",
+            Self::Russian => "Папка создана",
+            Self::Polish => "Folder utworzony",
+            Self::Ukrainian => "Папку створено",
+            Self::Turkish => "Klasör oluşturuldu",
+            Self::Greek => "Ο φάκελος δημιουργήθηκε",
+            Self::Hindi => "फ़ोल्डर बनाया गया",
+            Self::Chinese => "文件夹已创建",
+            Self::Swedish => "Mappen skapad",
+        }
+    }
+
+    pub fn notice_folder_updated(self) -> &'static str {
+        match self {
+            Self::English => "Folder updated",
+            Self::Italiano => "Cartella aggiornata",
+            Self::Shqip => "Dosja u përditësua",
+            Self::Spanish => "Carpeta actualizada",
+            Self::French => "Dossier mis à jour",
+            Self::Portuguese => "Pasta atualizada",
+            Self::Russian => "Папка обновлена",
+            Self::Polish => "Folder zaktualizowany",
+            Self::Ukrainian => "Папку оновлено",
+            Self::Turkish => "Klasör güncellendi",
+            Self::Greek => "Ο φάκελος ενημερώθηκε",
+            Self::Hindi => "फ़ोल्डर अपडेट हुआ",
+            Self::Chinese => "文件夹已更新",
+            Self::Swedish => "Mappen uppdaterad",
+        }
+    }
+
+    pub fn notice_folder_deleted(self) -> &'static str {
+        match self {
+            Self::English => "Folder deleted",
+            Self::Italiano => "Cartella eliminata",
+            Self::Shqip => "Dosja u fshi",
+            Self::Spanish => "Carpeta eliminada",
+            Self::French => "Dossier supprimé",
+            Self::Portuguese => "Pasta excluída",
+            Self::Russian => "Папка удалена",
+            Self::Polish => "Folder usunięty",
+            Self::Ukrainian => "Папку видалено",
+            Self::Turkish => "Klasör silindi",
+            Self::Greek => "Ο φάκελος διαγράφηκε",
+            Self::Hindi => "फ़ोल्डर हटाया गया",
+            Self::Chinese => "文件夹已删除",
+            Self::Swedish => "Mappen borttagen",
+        }
+    }
+
+    pub fn notice_folder_assigned(self) -> &'static str {
+        match self {
+            Self::English => "Project folder updated",
+            Self::Italiano => "Cartella del progetto aggiornata",
+            Self::Shqip => "Dosja e projektit u përditësua",
+            Self::Spanish => "Carpeta del proyecto actualizada",
+            Self::French => "Dossier du projet mis à jour",
+            Self::Portuguese => "Pasta do projeto atualizada",
+            Self::Russian => "Папка проекта обновлена",
+            Self::Polish => "Folder projektu zaktualizowany",
+            Self::Ukrainian => "Папку проєкту оновлено",
+            Self::Turkish => "Proje klasörü güncellendi",
+            Self::Greek => "Ο φάκελος του έργου ενημερώθηκε",
+            Self::Hindi => "प्रोजेक्ट फ़ोल्डर अपडेट हुआ",
+            Self::Chinese => "项目文件夹已更新",
+            Self::Swedish => "Projektmappen uppdaterad",
+        }
+    }
+
     pub fn stopped_title(self) -> &'static str {
         match self {
             Self::English => copy::LEAMP_STOPPED,
@@ -6169,6 +6621,36 @@ mod tests {
     #[test]
     fn english_marks_running_projects_as_active() {
         assert_eq!(Lang::English.badge_active(), "Active");
+    }
+
+    #[test]
+    fn every_language_translates_folder_copy() {
+        for lang in Lang::ALL {
+            for text in [
+                lang.folders_all(),
+                lang.folder_new(),
+                lang.folder_edit(),
+                lang.folder_delete(),
+                lang.folder_create(),
+                lang.folder_name(),
+                lang.folder_none(),
+                lang.folder_move_to(),
+                lang.folder_empty(),
+                lang.folder_projects(),
+                lang.folder_projects_hint(),
+                lang.folder_name_invalid(),
+                lang.folders_load_failed(),
+                lang.notice_folder_created(),
+                lang.notice_folder_updated(),
+                lang.notice_folder_deleted(),
+                lang.notice_folder_assigned(),
+            ] {
+                assert!(!text.trim().is_empty(), "{lang:?}");
+            }
+            assert!(!lang.folder_delete_body("demo").trim().is_empty());
+            assert!(!lang.folder_name_required().trim().is_empty());
+            assert!(!lang.folder_name_exists().trim().is_empty());
+        }
     }
 
     #[test]

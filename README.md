@@ -50,9 +50,10 @@ can use.
   Electron shell or browser runtime is required.
 - **Desktop first** — Projects, Logs and Settings cover setup, certificates,
   project creation and editing, database management, shell integration and
-  AI-assistant configuration. The Projects page supports search by name,
-  domain or path, keeps row actions visible in narrow windows, and surfaces
-  certificate, recovery and restore-failure states before you act.
+  AI-assistant configuration. The Projects page supports one-level project
+  folders, search by name, domain or path, keeps row actions visible in narrow
+  windows, and surfaces certificate, recovery and restore-failure states
+  before you act.
 - **Bring any project folder** — add an existing or newly downloaded folder
   from the desktop app, `leamp project add` or MCP. LEAMP detects the profile
   and document root, registers the project and leaves every source file where
@@ -83,9 +84,10 @@ can use.
 - **Logs and diagnostics** — the Logs view, `leamp logs` and `leamp_logs`
   read managed service and Xdebug output; `leamp doctor` checks setup,
   certificates, services, secrets, ports and recovery markers.
-- **AI assistants through MCP** — 37 tools expose status, setup, projects,
-  environments, certificates, shell integration, snapshots, exports,
-  imports, Xdebug, CMS blocks, logs and account data cleanup over stdio.
+- **AI assistants through MCP** — 43 tools expose status, setup, projects,
+  project folders, environments, certificates, shell integration, snapshots,
+  exports, imports, Xdebug, CMS blocks, logs and account data cleanup over
+  stdio.
 - **Fourteen interface languages** — English, Italian, Albanian, Spanish,
   French, Portuguese, Russian, Polish, Ukrainian, Turkish, Greek, Hindi,
   Chinese and Swedish, including PHP settings, Xdebug, CMS connection, logs
@@ -451,7 +453,12 @@ page opens first and keeps setup guidance, certificate trust and repair
 warnings, persisted restore failures and per-project recovery badges close to
 the project list. Persisted projects are loaded from disk even when LEAMP is
 stopped or unavailable, shown as **Unverified** until the daemon starts, and
-the daemon-dependent actions stay disabled until then. Search by project name,
+the daemon-dependent actions stay disabled until then. The folder bar above
+the list supports one level of project folders: create, rename, delete and
+assign projects from the folder dialog or the **Move to folder** menu on each
+project row. Selecting a folder filters the central list while **All
+projects** keeps the complete list available; folders work while LEAMP is
+stopped because they are local presentation metadata. Search by project name,
 domain or folder appears when six or more projects exist or a filter is
 active. Row actions stay visible in the
 narrow stacked layout, and the result of a project edit updates the row
@@ -473,6 +480,7 @@ marked `—` are advanced operations that currently remain terminal-only.
 | Copy connection values | **Show connection settings** | `leamp env <name>` |
 | Inspect PHP limits and Xdebug | **Details → Advanced** | `leamp project info <name>`, `leamp xdebug status <name>` |
 | Database snapshots, restore, export, import | **Details → Database management** | `leamp db ...` |
+| Group projects into folders | **Projects** folder bar, folder dialog and row **Move to folder** menu | `leamp project folder ...` |
 | Search projects | **Projects** search by name, domain or path | — |
 | Choose the interface language | language selector in the rail | — |
 | Sync local domains | **Settings → Sync local domains** | `leamp hosts sync` |
@@ -553,6 +561,43 @@ leamp project update my-project --cron '*/10 * * * * @php artisan schedule:run'
 the worker, and `--supervisor-command` replaces it. Without one of these flags
 the current worker configuration is kept.
 
+### Project folders
+
+The Projects page groups projects into one level of user folders stored in
+`config/project-folders.toml`. Folders do not change project files or runtime
+configuration, work while LEAMP is stopped, and keep projects assigned by
+their stable project identifier so editing a project preserves its folder.
+
+- **Projects** shows **All projects** and every folder as selectable pills.
+  Selecting a folder filters the central list using the same ledger or
+  stacked cards; **All projects** always shows every project.
+- **New folder** and **Edit folder** open a dialog with the folder name and a
+  checklist of projects. A project belongs to at most one folder, so checking
+  it in one folder moves it from any previous folder.
+- **Move to folder** on a project row offers **No folder**, every folder and
+  **New folder** without opening the full dialog.
+- Deleting a folder keeps its projects registered and leaves them without a
+  folder. Removing a project from LEAMP automatically clears its folder
+  reference.
+- A new project added while a folder is selected joins that folder.
+
+The CLI and MCP expose the same metadata without requiring the daemon:
+
+```bash
+leamp project folder list
+leamp project folder create Work --project my-project
+leamp project folder rename Work Projects
+leamp project folder assign other-project Projects
+leamp project folder unassign other-project
+leamp project folder delete Projects
+```
+
+All folder commands accept `--json` and select folders by name or id.
+`leamp_project_folders_list`, `leamp_project_folder_create`,
+`leamp_project_folder_update`, `leamp_project_folder_delete`,
+`leamp_project_folder_assign` and `leamp_project_folder_unassign` provide the
+same operations to MCP clients; deletion requires `"confirm": true`.
+
 ## Runtimes and local domains
 
 | Tool | What LEAMP provides |
@@ -563,6 +608,16 @@ the current worker configuration is kept.
 | **MariaDB** | Shared local server with a database and credentials for each project; the reference payload uses MariaDB 11.8 LTS. |
 | **MySQL** | Shared local server with a database and credentials for each project; the reference payload uses MySQL 8.4 LTS. |
 | **PostgreSQL** | Private local cluster with a database and login for each project. |
+
+Apache virtual hosts honor project `.htaccess` files (`AllowOverride All`) and
+load the bundled modules commonly used by them. Nginx does not read
+`.htaccess`, so both servers also enforce baseline deny rules for hidden files
+except `.well-known`, dependency metadata such as `composer.json`/`composer.lock`,
+sensitive configuration, log, backup, SQL and database extensions,
+`wp-config.php`/`config.php`/`configuration.php`, and direct PHP execution
+under `site/`, `sites/`, `vendor/` and uploads. Project-specific `.htaccess`
+rules apply only to Apache projects; on Nginx, equivalent restrictions must
+use the baseline rules or a server-level configuration.
 | **SQLite** | A LEAMP-owned database file for each project, accessed through PHP. |
 | **Redis** | A separate local cache process for each project. |
 | **Composer 2** | Runs with the project's selected PHP. |
@@ -738,6 +793,9 @@ leamp runtime list
 leamp project list
 leamp project info my-project
 leamp project update my-project --php 8.4
+leamp project folder list
+leamp project folder create Work --project my-project
+leamp project folder assign my-project Work
 leamp xdebug toggle my-project
 leamp xdebug status my-project
 leamp cms connection my-project preview
@@ -770,7 +828,7 @@ exposes the LEAMP daemon over stdio. Point any MCP-capable client at the
 binary to let an assistant create projects, start them, run `composer`,
 framework commands or tests inside the project runtime, read logs and open
 the environment values. Every functional desktop action is available through
-one of its 37 tools:
+one of its 43 tools:
 
 - Status, diagnostics and settings: `leamp_status`, `leamp_doctor`,
   `leamp_runtime_list`, `leamp_settings`.
@@ -780,6 +838,10 @@ one of its 37 tools:
   `leamp_project_add`, `leamp_project_update`,
   `leamp_project_remove`, `leamp_project_start`, `leamp_project_stop`,
   `leamp_project_restart`, `leamp_project_environment`, `leamp_project_exec`.
+- Project folders: `leamp_project_folders_list`,
+  `leamp_project_folder_create`, `leamp_project_folder_update`,
+  `leamp_project_folder_delete`, `leamp_project_folder_assign`,
+  `leamp_project_folder_unassign`.
 - Certificates, domains and login autostart: `leamp_ca_status`,
   `leamp_ca_install`, `leamp_ca_repair`, `leamp_ca_remove`,
   `leamp_hosts_sync`, `leamp_login_autostart`.
@@ -805,8 +867,12 @@ and `xdebug`; `leamp_xdebug` mirrors the CLI status and toggle commands;
 `leamp_cms_connection` previews, applies, removes
 or rolls back the managed CMS block. `leamp_daemon_start` waits until the daemon is ready
 and fails only after 30 seconds without a daemon reply; a restoring daemon
-that keeps answering keeps the wait alive. `leamp_daemon_shutdown`,
-`leamp_project_remove`, `leamp_shell_integration_remove`, `leamp_ca_remove`,
+that keeps answering keeps the wait alive. Folder tools manage the same local
+metadata as the desktop and work while LEAMP is stopped; project folders are
+limited to one level, and assigning a project moves it from any previous
+folder. `leamp_daemon_shutdown`,
+`leamp_project_remove`, `leamp_project_folder_delete`,
+`leamp_shell_integration_remove`, `leamp_ca_remove`,
 `leamp_data_purge` (unless `dry_run` is true) and destructive database
 operations require an explicit `"confirm": true`. `leamp_ca_repair` and
 `leamp_data_purge` share the CLI safety checks; purge refuses while LEAMP is

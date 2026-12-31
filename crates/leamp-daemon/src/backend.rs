@@ -154,6 +154,68 @@ pub fn stop(unit: &str) -> Result<()> {
     }
 }
 
+/// Stops several managed services, batching native stop requests where possible.
+///
+/// Linux sends one `systemctl stop` job for every loaded unit instead of
+/// spawning `systemctl show` and `systemctl stop` once per unit. Other
+/// platforms fall back to stopping each unit in turn.
+///
+/// # Errors
+///
+/// Returns an error when the service manager fails to stop one or more units.
+#[cfg(test)]
+#[cfg_attr(
+    test,
+    allow(
+        clippy::unnecessary_wraps,
+        reason = "the inert unit-test backend always succeeds while the production backend can fail"
+    )
+)]
+pub fn stop_many(units: &std::collections::BTreeSet<String>) -> Result<()> {
+    let _ = units;
+    Ok(())
+}
+
+/// Stops several managed services on Linux in one systemd transaction.
+///
+/// # Errors
+///
+/// Returns an error when systemd cannot inspect or stop the loaded units.
+#[cfg(all(unix, not(target_os = "macos"), not(test)))]
+pub fn stop_many(units: &std::collections::BTreeSet<String>) -> Result<()> {
+    linux::stop_many(units)
+}
+
+/// Stops several managed services sequentially on macOS and Windows.
+///
+/// # Errors
+///
+/// Returns an error listing every unit that could not be stopped.
+#[cfg(all(any(target_os = "macos", windows), not(test)))]
+pub fn stop_many(units: &std::collections::BTreeSet<String>) -> Result<()> {
+    let mut failures = Vec::new();
+    for unit in units {
+        let result = {
+            #[cfg(target_os = "macos")]
+            {
+                macos::stop(unit)
+            }
+            #[cfg(windows)]
+            {
+                windows::stop(unit)
+            }
+        };
+        if let Err(error) = result {
+            failures.push(format!("stop {unit}: {error}"));
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(LeampError::Service(failures.join("; ")))
+    }
+}
+
 /// Discovers project service ownership independently of project configuration.
 ///
 /// # Errors
@@ -314,6 +376,26 @@ fn systemd_property<'a>(output: &'a str, name: &str) -> Option<&'a str> {
 }
 
 #[cfg(any(all(unix, not(target_os = "macos")), test))]
+fn systemd_loaded_units<'a>(units: &[&'a str], output: &str) -> Option<Vec<&'a str>> {
+    let states = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("LoadState="))
+        .collect::<Vec<_>>();
+    if states.len() != units.len() {
+        return None;
+    }
+    Some(
+        units
+            .iter()
+            .zip(states)
+            .filter_map(|(unit, state)| {
+                (state != "not-found" && !state.is_empty()).then_some(*unit)
+            })
+            .collect(),
+    )
+}
+
+#[cfg(any(all(unix, not(target_os = "macos")), test))]
 fn systemd_unit_exited_from_show(output: &str) -> bool {
     if systemd_property(output, "LoadState") == Some("not-found") {
         return true;
@@ -389,9 +471,11 @@ pub fn wait_active(unit: &str, service: &str) -> Result<()> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux {
-    #[cfg(not(test))]
-    use super::systemd_unit_exited_from_show;
     use super::{BTreeMap, LeampError, Path, Result, RuntimeLayout};
+    #[cfg(not(test))]
+    use super::{systemd_loaded_units, systemd_unit_exited_from_show};
+    #[cfg(not(test))]
+    use std::collections::BTreeSet;
     use std::{
         ffi::OsString,
         process::{Command, Stdio},
@@ -562,6 +646,46 @@ mod linux {
         // is-active is false during RestartSec, when a worker still has a
         // pending restart. Stop every loaded unit to cancel that job as well.
         run_command("systemctl", &["--user", "stop", unit])
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn stop_many(units: &BTreeSet<String>) -> Result<()> {
+        if units.is_empty() {
+            return Ok(());
+        }
+        let output = Command::new("systemctl")
+            .args(["--user", "show", "--property=LoadState", "--"])
+            .args(units)
+            .output()?;
+        if !output.status.success() {
+            return Err(LeampError::Service(format!(
+                "cannot inspect systemd units: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let names = units.iter().map(String::as_str).collect::<Vec<_>>();
+        let Some(loaded) = systemd_loaded_units(&names, &stdout) else {
+            // Unexpected output shape: fall back to the proven per-unit path.
+            for unit in units {
+                stop(unit)?;
+            }
+            return Ok(());
+        };
+        if loaded.is_empty() {
+            return Ok(());
+        }
+        let output = Command::new("systemctl")
+            .args(["--user", "stop", "--"])
+            .args(&loaded)
+            .output()?;
+        if !output.status.success() {
+            return Err(LeampError::Service(format!(
+                "systemctl --user stop: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(())
     }
 
     pub(super) fn is_active(unit: &str) -> bool {
@@ -1497,7 +1621,7 @@ mod ownership_tests {
 #[cfg(test)]
 mod test_backend_tests {
     use super::{
-        is_active, project_units, start_or_restart, start_supervised, stop,
+        is_active, project_units, start_or_restart, start_supervised, stop, systemd_loaded_units,
         systemd_unit_exited_from_show, wait_active,
     };
     use leamp_core::{LeampError, Paths};
@@ -1521,6 +1645,25 @@ mod test_backend_tests {
             "LoadState=loaded\nActiveState=activating\nSubState=start\n"
         ));
         assert!(!systemd_unit_exited_from_show(""));
+    }
+
+    #[test]
+    fn systemd_batch_stop_selects_only_loaded_units() {
+        assert_eq!(
+            systemd_loaded_units(
+                &["a", "b", "c"],
+                "LoadState=loaded\n\nLoadState=not-found\n\nLoadState=loaded\n"
+            ),
+            Some(vec!["a", "c"])
+        );
+        assert_eq!(
+            systemd_loaded_units(&["a"], "LoadState=not-found\n"),
+            Some(Vec::new())
+        );
+        assert_eq!(
+            systemd_loaded_units(&["a", "b"], "LoadState=loaded\n"),
+            None
+        );
     }
 
     #[test]

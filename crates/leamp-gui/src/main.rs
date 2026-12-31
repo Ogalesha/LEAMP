@@ -11,16 +11,17 @@ use icons::Icon;
 use lang::Lang;
 use leamp_core::{
     CaStatus, Cache, DaemonPhase, Database, GlobalConfig, LeampError, NewProject, Paths,
-    PhpSettings, Profile, Project, ProjectStatus, Request, Response, ShellIntegrationStatus,
-    Status, SupervisorConfig, WebServer, XdebugAction, XdebugState,
+    PhpSettings, Profile, Project, ProjectFolder, ProjectFolders, ProjectStatus, Request, Response,
+    ShellIntegrationStatus, Status, SupervisorConfig, Uuid, WebServer, XdebugAction, XdebugState,
     cms::CmsConnectionReport,
     database::{DatabaseOperationResult, DatabaseSnapshot, SnapshotSelector},
     default_supervisor_command, detect_profile,
     logs::{LogEntry, LogTail},
+    project_folders::validate_folder_name,
     sanitize_name, send_request,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     fs,
     path::{Path, PathBuf},
@@ -73,17 +74,17 @@ const DAEMON_DATABASE_TIMEOUT: Duration = Duration::from_hours(6);
 const STARTUP_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Project name column in the wide ledger.
-const LEDGER_NAME_WIDTH: f32 = 140.0;
+const LEDGER_NAME_WIDTH: f32 = 132.0;
 /// Domain and source path column in the wide ledger.
-const LEDGER_DOMAIN_WIDTH: f32 = 150.0;
+const LEDGER_DOMAIN_WIDTH: f32 = 142.0;
 /// Database and cache column in the wide ledger.
-const LEDGER_SERVICES_WIDTH: f32 = 108.0;
+const LEDGER_SERVICES_WIDTH: f32 = 102.0;
 /// Minimum project state column in the wide ledger.
 const LEDGER_STATE_MIN_WIDTH: f32 = 88.0;
 /// Horizontal gap between ledger columns.
-const LEDGER_GAP: f32 = 10.0;
-/// Space reserved for every lifecycle and edit action in a running row.
-const LEDGER_ACTIONS_WIDTH: f32 = 400.0;
+const LEDGER_GAP: f32 = 8.0;
+/// Space reserved for every lifecycle, folder and edit action in a running row.
+const LEDGER_ACTIONS_WIDTH: f32 = 436.0;
 /// Height of the spinner row shown while a project changes state.
 const LEDGER_TRANSITION_HEIGHT: f32 = 20.0;
 
@@ -452,6 +453,14 @@ enum DatabaseDialog {
     },
 }
 
+#[derive(Clone)]
+struct FolderDialog {
+    folder_id: Option<Uuid>,
+    name: String,
+    projects: BTreeSet<Uuid>,
+    error: Option<String>,
+}
+
 enum GuiEvent {
     Response {
         ticket: requests::Ticket,
@@ -489,6 +498,11 @@ struct LeampApp {
     shell_integration_error: Option<String>,
     mcp_path: Option<PathBuf>,
     project_search: String,
+    folders: ProjectFolders,
+    folders_error: Option<String>,
+    selected_folder: Option<Uuid>,
+    folder_dialog: Option<FolderDialog>,
+    folder_delete_confirmation: Option<Uuid>,
     form: AddProjectForm,
     edit_project: Option<Project>,
     queued_add: Option<NewProject>,
@@ -542,6 +556,7 @@ struct LeampApp {
     center_on_first_frame: bool,
     brand_texture: Option<egui::TextureHandle>,
     logo_texture: Option<egui::TextureHandle>,
+    repaint: Option<egui::Context>,
 }
 
 impl LeampApp {
@@ -558,6 +573,7 @@ impl LeampApp {
         app.center_on_first_frame = center_on_first_frame;
         app.brand_texture = brand::icon_texture(&context.egui_ctx);
         app.logo_texture = brand::logo_texture(&context.egui_ctx);
+        app.repaint = Some(context.egui_ctx.clone());
         app.load_local_projects();
         app.refresh_all();
         app.refresh_shell_integration();
@@ -586,6 +602,11 @@ impl LeampApp {
             shell_integration_error: None,
             mcp_path: find_program("leamp-mcp"),
             project_search: String::new(),
+            folders: ProjectFolders::default(),
+            folders_error: None,
+            selected_folder: None,
+            folder_dialog: None,
+            folder_delete_confirmation: None,
             form: AddProjectForm::default(),
             edit_project: None,
             queued_add: None,
@@ -639,6 +660,7 @@ impl LeampApp {
             center_on_first_frame: false,
             brand_texture: None,
             logo_texture: None,
+            repaint: None,
         }
     }
 
@@ -693,7 +715,36 @@ impl LeampApp {
                 self.projects_error = Some(error.to_string());
             }
         }
+        self.reload_folders();
         self.reconcile_project_state();
+    }
+
+    fn reload_folders(&mut self) {
+        let Some(paths) = self.paths.clone() else {
+            return;
+        };
+        match ProjectFolders::load(&paths) {
+            Ok(folders) => {
+                self.folders = folders;
+                self.folders_error = None;
+                if self
+                    .selected_folder
+                    .is_some_and(|id| self.folders.folder(id).is_none())
+                {
+                    self.selected_folder = None;
+                }
+                let close_dialog = self.folder_dialog.as_ref().is_some_and(|dialog| {
+                    dialog.error.is_none()
+                        && dialog
+                            .folder_id
+                            .is_some_and(|id| self.folders.folder(id).is_none())
+                });
+                if close_dialog {
+                    self.folder_dialog = None;
+                }
+            }
+            Err(error) => self.folders_error = Some(error.to_string()),
+        }
     }
 
     fn refresh_ca(&mut self) {
@@ -709,6 +760,7 @@ impl LeampApp {
         let reply_timeout = action.timeout();
         let sender = self.sender.clone();
         let lang = self.lang;
+        let repaint = self.repaint.clone();
         thread::spawn(move || {
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -727,6 +779,9 @@ impl LeampApp {
                 action,
                 result: Box::new(result),
             });
+            if let Some(context) = repaint {
+                context.request_repaint();
+            }
         });
     }
 
@@ -750,6 +805,7 @@ impl LeampApp {
     ) {
         let sender = self.sender.clone();
         let lang = self.lang;
+        let repaint = self.repaint.clone();
         thread::spawn(move || {
             let result = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -780,6 +836,9 @@ impl LeampApp {
                 action,
                 result,
             });
+            if let Some(context) = repaint {
+                context.request_repaint();
+            }
         });
     }
 
@@ -994,6 +1053,7 @@ impl LeampApp {
                 self.projects_live = true;
                 self.projects_error = None;
                 self.projects = projects;
+                self.reload_folders();
                 self.reconcile_project_state();
                 if self.requests.foreground_pending() == 0 {
                     self.project_transition = None;
@@ -1048,6 +1108,7 @@ impl LeampApp {
                 self.notice = Some(Notice::success(
                     self.lang.notice_project_added(&project.project.name),
                 ));
+                self.assign_added_project_to_selected_folder(project.project.id);
                 self.form = AddProjectForm::default();
                 self.view = View::Projects;
                 self.request(Action::LoadProjects, Request::ProjectList);
@@ -1371,6 +1432,241 @@ impl LeampApp {
         if self.edit_project.is_some() {
             self.edit_project = None;
             self.form = AddProjectForm::default();
+        }
+    }
+
+    fn current_folder(&self) -> Option<ProjectFolder> {
+        self.selected_folder
+            .and_then(|id| self.folders.folder(id))
+            .cloned()
+    }
+
+    fn set_project_folder(
+        &mut self,
+        project_id: Uuid,
+        folder_id: Option<Uuid>,
+    ) -> Result<bool, String> {
+        let paths = self
+            .paths
+            .clone()
+            .ok_or_else(|| self.lang.folders_load_failed().to_owned())?;
+        let changed = ProjectFolders::mutate(&paths, |folders| {
+            let current = folders.folder_for(project_id).map(|folder| folder.id);
+            if current == folder_id {
+                return Ok((false, false));
+            }
+            folders.assign(project_id, folder_id)?;
+            Ok((true, true))
+        })
+        .map_err(|error| error.to_string())?;
+        if changed {
+            self.reload_folders();
+        }
+        Ok(changed)
+    }
+
+    fn assign_added_project_to_selected_folder(&mut self, project_id: Uuid) {
+        if let Some(folder_id) = self.selected_folder
+            && let Err(error) = self.set_project_folder(project_id, Some(folder_id))
+        {
+            self.folders_error = Some(error);
+        }
+    }
+
+    fn assign_project_to_folder(&mut self, project_id: Uuid, folder_id: Option<Uuid>) {
+        match self.set_project_folder(project_id, folder_id) {
+            Ok(true) => {
+                self.folders_error = None;
+                self.notice = Some(Notice::success(self.lang.notice_folder_assigned()));
+            }
+            Ok(false) => {}
+            Err(error) => self.notice = Some(Notice::error(error)),
+        }
+    }
+
+    fn open_folder_create(&mut self) {
+        self.folder_dialog = Some(FolderDialog {
+            folder_id: None,
+            name: String::new(),
+            projects: BTreeSet::new(),
+            error: None,
+        });
+    }
+
+    fn open_folder_edit(&mut self, id: Uuid) {
+        let Some(folder) = self.folders.folder(id).cloned() else {
+            return;
+        };
+        self.folder_dialog = Some(FolderDialog {
+            folder_id: Some(id),
+            name: folder.name,
+            projects: folder.projects.into_iter().collect(),
+            error: None,
+        });
+    }
+
+    fn persist_folder_dialog(&mut self, dialog: &FolderDialog) -> Result<(), String> {
+        let lang = self.lang;
+        let name = dialog.name.trim();
+        if name.is_empty() {
+            return Err(lang.folder_name_required().to_owned());
+        }
+        if validate_folder_name(name).is_err() {
+            return Err(lang.folder_name_invalid().to_owned());
+        }
+        let duplicate = self.folders.folders.iter().any(|folder| {
+            Some(folder.id) != dialog.folder_id && folder.name.to_lowercase() == name.to_lowercase()
+        });
+        if duplicate {
+            return Err(lang.folder_name_exists().to_owned());
+        }
+        let paths = self
+            .paths
+            .clone()
+            .ok_or_else(|| lang.folders_load_failed().to_owned())?;
+        let existing = self
+            .projects
+            .iter()
+            .map(|item| item.project.id)
+            .collect::<BTreeSet<_>>();
+        let selected = dialog
+            .projects
+            .iter()
+            .copied()
+            .filter(|id| existing.contains(id))
+            .collect::<Vec<_>>();
+        let folder_id = dialog.folder_id;
+        let (id, created) = ProjectFolders::mutate(&paths, |folders| {
+            if let Some(id) = folder_id {
+                folders.rename_folder(id, name)?;
+                folders.set_projects(id, &selected)?;
+                Ok(((id, false), true))
+            } else {
+                let folder = folders.create(name, &selected)?;
+                Ok(((folder.id, true), true))
+            }
+        })
+        .map_err(|error| error.to_string())?;
+        self.reload_folders();
+        self.selected_folder = Some(id);
+        self.folder_dialog = None;
+        self.folders_error = None;
+        self.notice = Some(Notice::success(if created {
+            lang.notice_folder_created()
+        } else {
+            lang.notice_folder_updated()
+        }));
+        Ok(())
+    }
+
+    fn delete_folder(&mut self, id: Uuid) {
+        let Some(paths) = self.paths.clone() else {
+            self.folder_delete_confirmation = None;
+            self.notice = Some(Notice::error(self.lang.folders_load_failed()));
+            return;
+        };
+        match ProjectFolders::mutate(&paths, |folders| {
+            let deleted = folders.delete_folder(id)?;
+            Ok((deleted.name, true))
+        }) {
+            Ok(_) => {
+                self.reload_folders();
+                if self.selected_folder == Some(id) {
+                    self.selected_folder = None;
+                }
+                self.folder_delete_confirmation = None;
+                self.folders_error = None;
+                self.notice = Some(Notice::success(self.lang.notice_folder_deleted()));
+            }
+            Err(error) => {
+                self.folder_delete_confirmation = None;
+                self.notice = Some(Notice::error(error.to_string()));
+            }
+        }
+    }
+
+    fn folder_bar(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let selected = self
+            .selected_folder
+            .filter(|id| self.folders.folder(*id).is_some());
+        let folders = self.folders.folders.clone();
+        let mut choose: Option<Option<Uuid>> = None;
+        let mut create = false;
+        let mut edit = None;
+        let mut delete = None;
+        card_frame()
+            .inner_margin(egui::Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                centered_wrapped_row(ui, |ui| {
+                    let all_kind = if selected.is_none() {
+                        PillKind::Primary
+                    } else {
+                        PillKind::Secondary
+                    };
+                    if Pill::new(lang.folders_all(), all_kind)
+                        .height(36.0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        choose = Some(None);
+                    }
+                    for folder in &folders {
+                        let active = selected == Some(folder.id);
+                        let label = truncate_middle(&folder.name, 30);
+                        let kind = if active {
+                            PillKind::Primary
+                        } else {
+                            PillKind::Secondary
+                        };
+                        if Pill::new(&label, kind)
+                            .height(36.0)
+                            .show(ui)
+                            .on_hover_text(&folder.name)
+                            .clicked()
+                        {
+                            choose = Some(Some(folder.id));
+                        }
+                    }
+                    if Pill::new(lang.folder_new(), PillKind::Secondary)
+                        .icon(Icon::Plus)
+                        .height(36.0)
+                        .show(ui)
+                        .clicked()
+                    {
+                        create = true;
+                    }
+                    if let Some(id) = selected {
+                        if Pill::new(lang.folder_edit(), PillKind::Ghost)
+                            .icon(Icon::Pencil)
+                            .height(36.0)
+                            .show(ui)
+                            .clicked()
+                        {
+                            edit = Some(id);
+                        }
+                        if Pill::new(lang.folder_delete(), PillKind::GhostDanger)
+                            .icon(Icon::Trash)
+                            .height(36.0)
+                            .show(ui)
+                            .clicked()
+                        {
+                            delete = Some(id);
+                        }
+                    }
+                });
+            });
+        if let Some(choice) = choose {
+            self.selected_folder = choice;
+        }
+        if create {
+            self.open_folder_create();
+        }
+        if let Some(id) = edit {
+            self.open_folder_edit(id);
+        }
+        if let Some(id) = delete {
+            self.folder_delete_confirmation = Some(id);
         }
     }
 
@@ -1919,6 +2215,26 @@ impl LeampApp {
                 ui.label(error);
             });
         }
+        if self.paths.is_some() || !self.folders.folders.is_empty() {
+            self.folder_bar(ui);
+            if let Some(error) = &self.folders_error {
+                ui.add_space(10.0);
+                callout(ui, CalloutKind::Danger, Icon::Warning, |ui| {
+                    ui.vertical(|ui| {
+                        ui.label(strong(lang.folders_load_failed()).color(DANGER));
+                        ui.add(egui::Label::new(RichText::new(error).size(SMALL_SIZE)).wrap());
+                    });
+                });
+            }
+            ui.add_space(14.0);
+        }
+        if self
+            .selected_folder
+            .is_some_and(|id| self.folders.folder(id).is_none())
+        {
+            self.selected_folder = None;
+        }
+        let selected_folder = self.current_folder();
         let show_search = self.projects.len() > 5 || !self.project_search.is_empty();
         if show_search {
             card_frame()
@@ -1979,10 +2295,32 @@ impl LeampApp {
             }
             return;
         }
+        if let Some(folder) = &selected_folder
+            && !self
+                .projects
+                .iter()
+                .any(|item| folder.projects.contains(&item.project.id))
+        {
+            if empty_card(
+                ui,
+                Icon::Folder,
+                &folder.name,
+                lang.folder_empty(),
+                Some((lang.folder_edit(), Icon::Pencil)),
+            ) {
+                self.open_folder_edit(folder.id);
+            }
+            return;
+        }
         let needle = self.project_search.trim().to_lowercase();
         let projects = self
             .projects
             .iter()
+            .filter(|item| {
+                selected_folder
+                    .as_ref()
+                    .is_none_or(|folder| folder.projects.contains(&item.project.id))
+            })
             .filter(|item| {
                 needle.is_empty()
                     || item.project.name.to_lowercase().contains(&needle)
@@ -2001,7 +2339,7 @@ impl LeampApp {
             ui.label(lang.no_search_results(&self.project_search));
             return;
         }
-        if show_search {
+        if show_search || selected_folder.is_some() {
             ui.label(
                 RichText::new(lang.projects_summary(
                     projects.iter().filter(|item| item.running).count(),
@@ -2776,12 +3114,73 @@ impl LeampApp {
             self.project_delete_action(ui, item, true);
             ui.add_space(6.0);
             self.project_edit_action(ui, item, true);
+            self.project_move_action(ui, item, true);
             self.project_details_action(ui, item, true);
         } else {
             self.project_details_action(ui, item, false);
             self.project_edit_action(ui, item, false);
+            self.project_move_action(ui, item, false);
             ui.add_space(6.0);
             self.project_delete_action(ui, item, false);
+        }
+    }
+
+    fn project_move_action(&mut self, ui: &mut egui::Ui, item: &ProjectStatus, wide: bool) {
+        let lang = self.lang;
+        let current = self
+            .folders
+            .folder_for(item.project.id)
+            .map(|folder| folder.id);
+        let folders = self.folders.folders.clone();
+        let button = if wide {
+            Pill::new("", PillKind::Ghost)
+                .icon_only(Icon::Folder, lang.folder_move_to())
+                .height(36.0)
+                .show(ui)
+                .on_hover_text(lang.folder_move_to())
+        } else {
+            Pill::new(lang.folder_move_to(), PillKind::Secondary)
+                .icon(Icon::Folder)
+                .height(36.0)
+                .show(ui)
+        };
+        let mut choice: Option<Option<Uuid>> = None;
+        let mut open_new = false;
+        egui::Popup::menu(&button)
+            .id(ui.id().with(("project-folder-menu", item.project.id)))
+            .show(|ui| {
+                ui.set_min_width(180.0);
+                if ui
+                    .selectable_label(current.is_none(), lang.folder_none())
+                    .clicked()
+                {
+                    choice = Some(None);
+                    ui.close();
+                }
+                for folder in &folders {
+                    let label = truncate_middle(&folder.name, 34);
+                    if ui
+                        .selectable_label(current == Some(folder.id), &label)
+                        .on_hover_text(&folder.name)
+                        .clicked()
+                    {
+                        choice = Some(Some(folder.id));
+                        ui.close();
+                    }
+                }
+                if !folders.is_empty() {
+                    ui.separator();
+                }
+                if ui.button(lang.folder_new()).clicked() {
+                    open_new = true;
+                    ui.close();
+                }
+            });
+        if let Some(folder_id) = choice {
+            self.assign_project_to_folder(item.project.id, folder_id);
+        }
+        if open_new {
+            self.open_folder_create();
         }
     }
 
@@ -5111,6 +5510,171 @@ impl LeampApp {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the folder dialog keeps its field, validation, checklist and actions together"
+    )]
+    fn folder_dialog_ui(&mut self, context: &egui::Context) {
+        let Some(mut dialog) = self.folder_dialog.take() else {
+            return;
+        };
+        let lang = self.lang;
+        let editing = dialog.folder_id.is_some();
+        let projects = self
+            .projects
+            .iter()
+            .map(|item| (item.project.id, item.project.name.clone()))
+            .collect::<Vec<_>>();
+        let mut submit = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::new("project_folder")).show(context, |ui| {
+            ui.set_width(theme::MODAL_WIDTH);
+            ui.label(
+                strong(if editing {
+                    lang.folder_edit()
+                } else {
+                    lang.folder_new()
+                })
+                .size(SECTION_TITLE_SIZE),
+            );
+            ui.add_space(10.0);
+            ui.label(medium(lang.folder_name()).size(LABEL_SIZE).color(INK));
+            ui.add_space(4.0);
+            single_line_field(ui, &mut dialog.name, ui.available_width(), "");
+            if let Some(error) = &dialog.error {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(RichText::new(error).size(SMALL_SIZE).color(DANGER)).wrap(),
+                );
+            }
+            ui.add_space(14.0);
+            ui.label(medium(lang.folder_projects()).size(LABEL_SIZE).color(INK));
+            ui.add_space(2.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(lang.folder_projects_hint())
+                        .size(SMALL_SIZE)
+                        .color(INK_MUTED),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.0);
+            if projects.is_empty() {
+                ui.label(
+                    RichText::new(lang.empty_title())
+                        .size(SMALL_SIZE)
+                        .color(INK_MUTED),
+                );
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("folder_projects_list")
+                    .max_height(260.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (id, name) in &projects {
+                            let mut checked = dialog.projects.contains(id);
+                            let before = checked;
+                            let _ = check_row(ui, &mut checked, name);
+                            if checked != before {
+                                if checked {
+                                    dialog.projects.insert(*id);
+                                } else {
+                                    dialog.projects.remove(id);
+                                }
+                            }
+                        }
+                    });
+            }
+            ui.add_space(14.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Pill::new(
+                    if editing {
+                        lang.save_changes()
+                    } else {
+                        lang.folder_create()
+                    },
+                    PillKind::Primary,
+                )
+                .icon(Icon::Check)
+                .height(36.0)
+                .show(ui)
+                .clicked()
+                {
+                    submit = true;
+                }
+                if Pill::new(lang.cancel(), PillKind::Ghost)
+                    .height(36.0)
+                    .show(ui)
+                    .clicked()
+                {
+                    cancel = true;
+                }
+            });
+        });
+        if submit {
+            match self.persist_folder_dialog(&dialog) {
+                Ok(()) => {}
+                Err(error) => {
+                    dialog.error = Some(error);
+                    self.folder_dialog = Some(dialog);
+                }
+            }
+            return;
+        }
+        if cancel || modal.should_close() {
+            self.folder_dialog = None;
+        } else {
+            self.folder_dialog = Some(dialog);
+        }
+    }
+
+    fn folder_delete_dialog(&mut self, context: &egui::Context) {
+        let Some(folder_id) = self.folder_delete_confirmation else {
+            return;
+        };
+        let Some(folder) = self.folders.folder(folder_id).cloned() else {
+            self.folder_delete_confirmation = None;
+            return;
+        };
+        let lang = self.lang;
+        let mut confirm = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::new("delete_project_folder")).show(context, |ui| {
+            ui.set_width(theme::MODAL_WIDTH);
+            ui.label(strong(lang.folder_delete()).size(SECTION_TITLE_SIZE));
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(lang.folder_delete_body(&folder.name)).color(INK_MUTED),
+                )
+                .wrap(),
+            );
+            ui.add_space(14.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if Pill::new(lang.folder_delete(), PillKind::Danger)
+                    .icon(Icon::Trash)
+                    .height(36.0)
+                    .show(ui)
+                    .clicked()
+                {
+                    confirm = true;
+                }
+                if Pill::new(lang.cancel(), PillKind::Ghost)
+                    .height(36.0)
+                    .show(ui)
+                    .clicked()
+                {
+                    cancel = true;
+                }
+            });
+        });
+        if confirm {
+            self.delete_folder(folder_id);
+        } else if cancel || modal.should_close() {
+            self.folder_delete_confirmation = None;
+        }
+    }
+
     fn setup_complete(&self) -> bool {
         self.paths.as_ref().is_some_and(leamp_core::setup_complete)
     }
@@ -5230,6 +5794,9 @@ impl eframe::App for LeampApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
         self.receive_events();
+        if self.tray_quit != TrayQuitState::Idle {
+            context.request_repaint();
+        }
         self.expire_startup();
         if self.requests.foreground_pending() == 0 {
             if self.ca_refresh_pending && self.daemon_online() {
@@ -5298,6 +5865,8 @@ impl eframe::App for LeampApp {
         self.remove_dialog(&context);
         self.shell_remove_dialog(&context);
         self.stop_dialog(&context);
+        self.folder_dialog_ui(&context);
+        self.folder_delete_dialog(&context);
         self.database_dialog_ui(&context);
         self.database_confirm_ui(&context);
         self.cms_confirm_ui(&context);
@@ -7578,6 +8147,7 @@ mod tests {
                     lang.project_details(),
                     lang.action_edit(),
                     lang.action_delete(),
+                    lang.folder_move_to(),
                     stop,
                 ],
             );
@@ -8257,5 +8827,256 @@ mod tests {
                 .any(|label| label == Lang::English.empty_title())
         );
         let _ = fs::remove_dir_all(base);
+    }
+
+    fn folder_test_project(source: &Path, name: &str) -> Project {
+        let form = AddProjectForm {
+            path: source.display().to_string(),
+            name: name.into(),
+            hostname: format!("{name}.test"),
+            ..Default::default()
+        };
+        Project::from_new(
+            form.to_request(Lang::English).unwrap(),
+            &GlobalConfig::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn folders_filter_projects_and_work_while_offline() {
+        let base = test_source("folders-offline");
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        paths.create().unwrap();
+        let first_source = base.join("alpha");
+        let second_source = base.join("beta");
+        fs::create_dir_all(&first_source).unwrap();
+        fs::create_dir_all(&second_source).unwrap();
+        let alpha = folder_test_project(&first_source, "alpha");
+        let beta = folder_test_project(&second_source, "beta");
+        leamp_core::projects::save(&paths, &alpha).unwrap();
+        leamp_core::projects::save(&paths, &beta).unwrap();
+        let (work, empty) = ProjectFolders::mutate(&paths, |folders| {
+            let work = folders.create("Work", &[alpha.id])?;
+            let empty = folders.create("Empty", &[])?;
+            Ok(((work, empty), true))
+        })
+        .unwrap();
+
+        let mut app = LeampApp::state(Some(paths.clone()), Lang::English, None);
+        app.daemon = DaemonState::Unavailable;
+        app.handle_response(Action::LoadProjects, Err("offline".into()));
+        assert!(app.projects_loaded && !app.projects_live);
+        assert_eq!(app.folders.folders.len(), 2);
+
+        app.selected_folder = Some(work.id);
+        let labels = render_labels(&mut app, View::Projects, 560.0);
+        assert!(labels.iter().any(|label| label == "alpha"));
+        assert!(!labels.iter().any(|label| label == "beta"));
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.folders_all())
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.folder_new())
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.folder_edit())
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.folder_delete())
+        );
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == &Lang::English.projects_summary(0, 1))
+        );
+
+        app.selected_folder = Some(empty.id);
+        let labels = render_labels(&mut app, View::Projects, 560.0);
+        assert!(
+            labels
+                .iter()
+                .any(|label| label == Lang::English.folder_empty())
+        );
+        assert!(labels.iter().any(|label| label == "Empty"));
+        assert!(!labels.iter().any(|label| label == "alpha"));
+
+        app.selected_folder = Some(work.id);
+        app.project_search = "beta".into();
+        let labels = render_labels(&mut app, View::Projects, 560.0);
+        assert!(labels.iter().any(|label| label.contains("beta")));
+        assert!(!labels.iter().any(|label| label == "alpha"));
+        app.project_search.clear();
+
+        app.assign_project_to_folder(beta.id, Some(work.id));
+        let folders = ProjectFolders::load(&paths).unwrap();
+        let mut expected = vec![alpha.id, beta.id];
+        expected.sort();
+        assert_eq!(folders.folder(work.id).unwrap().projects, expected);
+        assert!(app.notice.as_ref().is_some_and(|notice| !notice.error));
+        app.selected_folder = Some(work.id);
+        let labels = render_labels(&mut app, View::Projects, 1200.0);
+        assert!(labels.iter().any(|label| label == "alpha"));
+        assert!(labels.iter().any(|label| label == "beta"));
+
+        app.assign_project_to_folder(alpha.id, None);
+        app.assign_added_project_to_selected_folder(alpha.id);
+        let folders = ProjectFolders::load(&paths).unwrap();
+        assert_eq!(folders.folder(work.id).unwrap().projects.len(), 2);
+
+        app.selected_folder = Some(empty.id);
+        app.delete_folder(empty.id);
+        assert!(app.selected_folder.is_none());
+        assert_eq!(ProjectFolders::load(&paths).unwrap().folders.len(), 1);
+        assert_eq!(leamp_core::projects::load(&paths).unwrap().len(), 2);
+        assert!(app.notice.as_ref().is_some_and(|notice| !notice.error));
+
+        app.selected_folder = Some(work.id);
+        app.delete_folder(work.id);
+        assert!(app.selected_folder.is_none());
+        assert!(ProjectFolders::load(&paths).unwrap().folders.is_empty());
+        assert_eq!(leamp_core::projects::load(&paths).unwrap().len(), 2);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn folder_dialog_validates_names_and_updates_assignments() {
+        let base = test_source("folders-dialog");
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        paths.create().unwrap();
+        let alpha_source = base.join("alpha");
+        let beta_source = base.join("beta");
+        fs::create_dir_all(&alpha_source).unwrap();
+        fs::create_dir_all(&beta_source).unwrap();
+        let alpha = folder_test_project(&alpha_source, "alpha");
+        let beta = folder_test_project(&beta_source, "beta");
+        leamp_core::projects::save(&paths, &alpha).unwrap();
+        leamp_core::projects::save(&paths, &beta).unwrap();
+        let mut app = LeampApp::state(Some(paths.clone()), Lang::English, None);
+        app.daemon = DaemonState::Unavailable;
+        app.handle_response(Action::LoadProjects, Err("offline".into()));
+
+        app.open_folder_create();
+        app.folder_dialog.as_mut().unwrap().name = "   ".into();
+        let dialog = app.folder_dialog.clone().unwrap();
+        let error = app.persist_folder_dialog(&dialog).unwrap_err();
+        assert_eq!(error, Lang::English.folder_name_required());
+        app.folder_dialog.as_mut().unwrap().name = "A/B".into();
+        let dialog = app.folder_dialog.clone().unwrap();
+        let error = app.persist_folder_dialog(&dialog).unwrap_err();
+        assert_eq!(error, Lang::English.folder_name_invalid());
+        app.folder_dialog.as_mut().unwrap().name = "x".repeat(65);
+        let dialog = app.folder_dialog.clone().unwrap();
+        let error = app.persist_folder_dialog(&dialog).unwrap_err();
+        assert_eq!(error, Lang::English.folder_name_invalid());
+        app.folder_dialog.as_mut().unwrap().name = "Work".into();
+        app.folder_dialog
+            .as_mut()
+            .unwrap()
+            .projects
+            .insert(alpha.id);
+        let dialog = app.folder_dialog.clone().unwrap();
+        app.persist_folder_dialog(&dialog).unwrap();
+        assert!(app.folder_dialog.is_none());
+        let folder = app
+            .folders
+            .folders
+            .iter()
+            .find(|folder| folder.name == "Work")
+            .cloned()
+            .unwrap();
+        assert_eq!(app.selected_folder, Some(folder.id));
+        assert_eq!(folder.projects, vec![alpha.id]);
+
+        app.open_folder_create();
+        app.folder_dialog.as_mut().unwrap().name = "work".into();
+        let dialog = app.folder_dialog.clone().unwrap();
+        let error = app.persist_folder_dialog(&dialog).unwrap_err();
+        assert_eq!(error, Lang::English.folder_name_exists());
+        app.folder_dialog = None;
+
+        app.open_folder_edit(folder.id);
+        let mut dialog = app.folder_dialog.take().unwrap();
+        assert!(dialog.projects.contains(&alpha.id));
+        dialog.name = "Projects".into();
+        dialog.projects.insert(beta.id);
+        app.persist_folder_dialog(&dialog).unwrap();
+        let updated = app.folders.folder(folder.id).unwrap();
+        assert_eq!(updated.name, "Projects");
+        let mut expected = vec![alpha.id, beta.id];
+        expected.sort();
+        assert_eq!(updated.projects, expected);
+
+        app.open_folder_edit(folder.id);
+        let mut dialog = app.folder_dialog.take().unwrap();
+        dialog.projects.remove(&alpha.id);
+        app.persist_folder_dialog(&dialog).unwrap();
+        assert_eq!(
+            app.folders.folder(folder.id).unwrap().projects,
+            vec![beta.id]
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn folder_controls_fit_the_minimum_window_in_all_languages() {
+        let paths = test_paths("folder-layout");
+        paths.create().unwrap();
+        let base = paths.config.parent().unwrap().to_path_buf();
+        let source = base.join("layout-project");
+        fs::create_dir_all(&source).unwrap();
+        let project = folder_test_project(&source, "layout-project");
+        leamp_core::projects::save(&paths, &project).unwrap();
+        let folder = ProjectFolders::mutate(&paths, |folders| {
+            let folder = folders.create("Work", &[project.id])?;
+            Ok((folder, true))
+        })
+        .unwrap();
+        for lang in Lang::ALL {
+            let mut app = LeampApp::state(Some(paths.clone()), lang, None);
+            app.daemon = DaemonState::Running;
+            app.projects_loaded = true;
+            app.projects.push(ProjectStatus {
+                project: project.clone(),
+                running: false,
+                recovery_needed: false,
+                restart_pending: false,
+                mail_web_url: None,
+                public_url: None,
+            });
+            app.folders = ProjectFolders::load(&paths).unwrap();
+            app.selected_folder = Some(folder.id);
+            assert_view_fits(
+                &mut app,
+                View::Projects,
+                560.0,
+                &[
+                    lang.folders_all(),
+                    lang.folder_new(),
+                    lang.folder_edit(),
+                    lang.folder_delete(),
+                    lang.folder_move_to(),
+                ],
+            );
+        }
+        fs::remove_dir_all(base).unwrap();
     }
 }

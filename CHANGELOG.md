@@ -6,12 +6,53 @@ All notable changes to LEAMP are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.23] - 2026-12-31
+
+### Added
+
+- One-level project folders in the Projects view, stored locally in
+  `config/project-folders.toml` and usable while LEAMP is stopped. The folder
+  bar selects **All projects** or one folder while keeping the existing ledger
+  and stacked project list; dialogs create, rename and delete folders with a
+  project checklist, and each project row has a **Move to folder** menu.
+  Deleting a folder keeps its projects, removing a project clears its folder
+  reference, and a project added while a folder is selected joins that folder.
+- CLI `leamp project folder list|create|rename|delete|assign|unassign` and six
+  matching MCP tools (`leamp_project_folders_list`,
+  `leamp_project_folder_create`, `leamp_project_folder_update`,
+  `leamp_project_folder_delete`, `leamp_project_folder_assign`,
+  `leamp_project_folder_unassign`) with `--json` output, folder name/id
+  selection and `confirm: true` for MCP deletion. The MCP server now exposes
+  43 tools.
+- Folder copy is localized in all 14 interface languages, with tests covering
+  core persistence and locking, GUI filtering and dialogs, CLI and MCP
+  operations, and minimum-window layout.
+
 ### Changed
 
 - README now expands the LEAMP acronym (Local Environment, Any server,
   Multiple databases, PHP), lists ProcessWire among the supported
   applications, and aligns default `.dev` domain examples, exact certificate
-  scope and desktop/CLI/MCP wording with the website.
+  scope and desktop/CLI/MCP wording with the website. It also documents
+  project folders, their CLI/MCP parity and the updated MCP tool count.
+
+### Fixed
+
+- Apache virtual hosts now honor project `.htaccess` files with
+  `AllowOverride All` and load the bundled modules commonly required by them
+  (`mod_headers`, `mod_expires`, `mod_deflate`/`mod_filter`, `mod_env`,
+  `mod_alias`, `mod_access_compat`), while both Apache and Nginx deny
+  sensitive dependency metadata, configuration/backup/database extensions,
+  configuration PHP files and direct PHP execution under `site/`, `sites/`,
+  `vendor/` and uploads. Hidden files other than `.well-known` remain denied,
+  and generated web configs set `ServerSignature Off`, `server_tokens off`
+  and disable directory listings/multiviews. Native Linux web-server tests
+  cover both servers with `.htaccess`, `composer.json`, `.ini` files,
+  `site/config.php` and normal application routes.
+- Quitting from the tray now asks systemd to stop all loaded LEAMP units in
+  one batch instead of spawning `systemctl show` and `systemctl stop` for each
+  unit sequentially, and background responses wake the desktop immediately
+  so **Quit and stop LEAMP** closes without the previous multi-second delay.
 
 ## [0.4.22] - 2026-12-30
 

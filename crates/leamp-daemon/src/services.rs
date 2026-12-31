@@ -58,6 +58,11 @@ const DATABASE_START_RETRY_DELAY: Duration = Duration::from_millis(500);
 const DIAGNOSTIC_LOG_TAIL_BYTES: u64 = 8192;
 /// Maximum characters kept from one diagnostic log line.
 const DIAGNOSTIC_LINE_CHARS: usize = 240;
+/// Sensitive dependency and metadata basenames denied by generated web configs.
+const SENSITIVE_WEB_FILES: &str = r"composer\.(?:json|lock|phar)|installed\.(?:json|php)|package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml";
+/// Sensitive configuration, backup and database extensions denied by web configs.
+const SENSITIVE_WEB_EXTENSIONS: &str =
+    r"ini|conf|cfg|log|sql|bak|old|orig|dist|sh|inc|module|sw[opn]|env|sqlite3?|db";
 /// Serializes updates to persisted per-project secret and port files.
 static SECRETS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Serializes lifecycle work for each shared database engine.
@@ -700,8 +705,9 @@ impl Services<'_> {
             })?;
             let host = project.domains().collect::<Vec<_>>().join(" ");
             write!(servers,
-                "server {{\n listen 127.0.0.1:{port} default_server;\n server_name _;\n return 421;\n}}\nserver {{\n listen 127.0.0.1:{port};\n server_name {host} 127.0.0.1 localhost;\n root \"{root}\";\n index index.php index.html;\n location / {{ try_files $uri $uri/ /index.php?$query_string; }}\n location ~ /\\.(?!well-known(?:/|$)) {{ deny all; }}\n location ~ \\.php$ {{\n  try_files $uri =404;\n  fastcgi_pass \"{upstream}\";\n  fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n  fastcgi_param SCRIPT_NAME $fastcgi_script_name;\n  fastcgi_param QUERY_STRING $query_string;\n  fastcgi_param REQUEST_METHOD $request_method;\n  fastcgi_param CONTENT_TYPE $content_type;\n  fastcgi_param CONTENT_LENGTH $content_length;\n  fastcgi_param REQUEST_URI $request_uri;\n  fastcgi_param DOCUMENT_URI $document_uri;\n  fastcgi_param DOCUMENT_ROOT $document_root;\n  fastcgi_param SERVER_PROTOCOL $server_protocol;\n  fastcgi_param GATEWAY_INTERFACE CGI/1.1;\n  fastcgi_param SERVER_SOFTWARE nginx/$nginx_version;\n  fastcgi_param SERVER_ADDR $server_addr;\n  fastcgi_param SERVER_PORT $server_port;\n  fastcgi_param REMOTE_ADDR $remote_addr;\n  fastcgi_param REMOTE_PORT $remote_port;\n  fastcgi_param SERVER_NAME $server_name;\n  fastcgi_param HTTP_HOST $http_host;\n  fastcgi_param HTTPS $fastcgi_https;\n }}\n}}\n",
-                root = config_path(&root), upstream = upstream,
+                "server {{\n listen 127.0.0.1:{port} default_server;\n server_name _;\n return 421;\n}}\nserver {{\n listen 127.0.0.1:{port};\n server_name {host} 127.0.0.1 localhost;\n root \"{root}\";\n index index.php index.html;\n location / {{ try_files $uri $uri/ /index.php?$query_string; }}\n location ~ /\\.(?!well-known(?:/|$)) {{ deny all; }}\n location ~* ^/config(?:/|$) {{ deny all; }}\n location ~* (?:^|/)(?:{files})$ {{ deny all; }}\n location ~* \\.(?:{extensions})$ {{ deny all; }}\n location ~* ~$ {{ deny all; }}\n location ~* ^/(?:site|sites|vendor)/.*\\.php$ {{ deny all; }}\n location ~* ^/wp-content/uploads/.*\\.php$ {{ deny all; }}\n location ~* (?:^|/)(?:wp-config(?:-sample)?|configuration|config)\\.php$ {{ deny all; }}\n location ~ \\.php$ {{\n  try_files $uri =404;\n  fastcgi_pass \"{upstream}\";\n  fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n  fastcgi_param SCRIPT_NAME $fastcgi_script_name;\n  fastcgi_param QUERY_STRING $query_string;\n  fastcgi_param REQUEST_METHOD $request_method;\n  fastcgi_param CONTENT_TYPE $content_type;\n  fastcgi_param CONTENT_LENGTH $content_length;\n  fastcgi_param REQUEST_URI $request_uri;\n  fastcgi_param DOCUMENT_URI $document_uri;\n  fastcgi_param DOCUMENT_ROOT $document_root;\n  fastcgi_param SERVER_PROTOCOL $server_protocol;\n  fastcgi_param GATEWAY_INTERFACE CGI/1.1;\n  fastcgi_param SERVER_SOFTWARE nginx/$nginx_version;\n  fastcgi_param SERVER_ADDR $server_addr;\n  fastcgi_param SERVER_PORT $server_port;\n  fastcgi_param REMOTE_ADDR $remote_addr;\n  fastcgi_param REMOTE_PORT $remote_port;\n  fastcgi_param SERVER_NAME $server_name;\n  fastcgi_param HTTP_HOST $http_host;\n  fastcgi_param HTTPS $fastcgi_https;\n }}\n}}\n",
+                root = config_path(&root), upstream = upstream, files = SENSITIVE_WEB_FILES,
+                extensions = SENSITIVE_WEB_EXTENSIONS,
             ).map_err(|error| LeampError::Config(format!("cannot render nginx server: {error}")))?;
         }
         let tmp = self.paths.runtime.join("services/nginx-tmp");
@@ -709,7 +715,7 @@ impl Services<'_> {
             fs::create_dir_all(tmp.join(sub))?;
         }
         let config = format!(
-            "pid \"{pid}\";\nerror_log \"{error}\";\nevents {{ worker_connections 256; }}\nhttp {{\n include \"{mime}\";\n access_log \"{access}\";\n map $http_x_forwarded_proto $fastcgi_https {{\n default off;\n https on;\n }}\n client_body_temp_path \"{tmp}/client-body\";\n proxy_temp_path \"{tmp}/proxy\";\n fastcgi_temp_path \"{tmp}/fastcgi\";\n uwsgi_temp_path \"{tmp}/uwsgi\";\n scgi_temp_path \"{tmp}/scgi\";\n{servers}\n}}\n",
+            "pid \"{pid}\";\nerror_log \"{error}\";\nevents {{ worker_connections 256; }}\nhttp {{\n include \"{mime}\";\n access_log \"{access}\";\n server_tokens off;\n autoindex off;\n map $http_x_forwarded_proto $fastcgi_https {{\n default off;\n https on;\n }}\n client_body_temp_path \"{tmp}/client-body\";\n proxy_temp_path \"{tmp}/proxy\";\n fastcgi_temp_path \"{tmp}/fastcgi\";\n uwsgi_temp_path \"{tmp}/uwsgi\";\n scgi_temp_path \"{tmp}/scgi\";\n{servers}\n}}\n",
             mime = config_path(&RuntimeLayout::discover().nginx_mime_types()),
             pid = config_path(&self.paths.runtime.join("services/nginx.pid")),
             error = config_path(&self.paths.state.join("logs/nginx-error.log")),
@@ -724,6 +730,10 @@ impl Services<'_> {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the generated Apache security baseline, modules and vhosts stay in one renderer"
+    )]
     pub fn render_apache(&self, projects: &[Project]) -> Result<RenderedConfig> {
         let dir = self.paths.config.join("generated/apache");
         fs::create_dir_all(&dir)?;
@@ -742,13 +752,21 @@ impl Services<'_> {
         for (name, identifier) in [
             mpm,
             ("authz_core", "authz_core_module"),
+            ("authz_host", "authz_host_module"),
+            ("access_compat", "access_compat_module"),
             ("log_config", "log_config_module"),
             ("unixd", "unixd_module"),
             ("mime", "mime_module"),
             ("dir", "dir_module"),
+            ("env", "env_module"),
+            ("alias", "alias_module"),
+            ("setenvif", "setenvif_module"),
+            ("filter", "filter_module"),
+            ("deflate", "deflate_module"),
+            ("headers", "headers_module"),
+            ("expires", "expires_module"),
             ("proxy", "proxy_module"),
             ("proxy_fcgi", "proxy_fcgi_module"),
-            ("setenvif", "setenvif_module"),
             ("rewrite", "rewrite_module"),
         ] {
             let module = runtime.apache_modules_dir().join(format!("mod_{name}.so"));
@@ -778,17 +796,74 @@ impl Services<'_> {
             })?;
             listens.insert(port);
             let aliases = project.domains().collect::<Vec<_>>().join(" ");
-            write!(vhosts,
-                "<VirtualHost 127.0.0.1:{port}>\n ServerName leamp.invalid\n <Location />\n  Require all denied\n </Location>\n</VirtualHost>\n<VirtualHost 127.0.0.1:{port}>\n ServerName {host}\n ServerAlias {aliases} 127.0.0.1 localhost\n UseCanonicalPhysicalPort On\n DocumentRoot \"{root}\"\n DirectoryIndex index.php index.html\n SetEnvIf X-Forwarded-Proto \"^https$\" HTTPS=on\n <Directory \"{root}\">\n  AllowOverride None\n  Require all granted\n  RewriteEngine On\n  RewriteCond %{{REQUEST_URI}} !\\.php(?:/|$) [NC]\n  RewriteCond %{{REQUEST_FILENAME}} !-f\n  RewriteCond %{{REQUEST_FILENAME}} !-d\n  RewriteRule ^ index.php [QSA]\n </Directory>\n <LocationMatch \"/\\.(?!well-known(?:/|$))\">\n  Require all denied\n </LocationMatch>\n <FilesMatch \"^\\.(?!well-known$)\">\n  Require all denied\n </FilesMatch>\n <FilesMatch \"\\.php$\">\n  SetHandler \"proxy:{fcgi}\"\n </FilesMatch>\n</VirtualHost>\n",
-                host = project.hostname, root = config_path(&root), fcgi = fcgi,
-            ).map_err(|error| LeampError::Config(format!("cannot render Apache vhost: {error}")))?;
+            write!(
+                vhosts,
+                r#"<VirtualHost 127.0.0.1:{port}>
+ ServerName leamp.invalid
+ <Location />
+  Require all denied
+ </Location>
+</VirtualHost>
+<VirtualHost 127.0.0.1:{port}>
+ ServerName {host}
+ ServerAlias {aliases} 127.0.0.1 localhost
+ UseCanonicalPhysicalPort On
+ DocumentRoot "{root}"
+ DirectoryIndex index.php index.html
+ SetEnvIf X-Forwarded-Proto "^https$" HTTPS=on
+ <Directory "{root}">
+  AllowOverride All
+  Options +FollowSymLinks -Indexes -MultiViews
+  Require all granted
+  RewriteEngine On
+  RewriteCond %{{REQUEST_URI}} !\.php(?:/|$) [NC]
+  RewriteCond %{{REQUEST_FILENAME}} !-f
+  RewriteCond %{{REQUEST_FILENAME}} !-d
+  RewriteRule ^ index.php [QSA]
+ </Directory>
+ <LocationMatch "(?i)^/config(?:/|$)">
+  Require all denied
+ </LocationMatch>
+ <LocationMatch "/\.(?!well-known(?:/|$))">
+  Require all denied
+ </LocationMatch>
+ <LocationMatch "(?i)^/(?:site|sites|vendor)/.*\.php$">
+  Require all denied
+ </LocationMatch>
+ <LocationMatch "(?i)^/wp-content/uploads/.*\.php$">
+  Require all denied
+ </LocationMatch>
+ <FilesMatch "(?i)^\.(?!well-known$)">
+  Require all denied
+ </FilesMatch>
+ <FilesMatch "(?i)(?:{files})$">
+  Require all denied
+ </FilesMatch>
+ <FilesMatch "(?i)\.(?:{extensions})$|~$">
+  Require all denied
+ </FilesMatch>
+ <FilesMatch "(?i)^(?:wp-config(?:-sample)?|configuration|config)\.php$">
+  Require all denied
+ </FilesMatch>
+ <FilesMatch "\.php$">
+  SetHandler "proxy:{fcgi}"
+ </FilesMatch>
+</VirtualHost>
+"#,
+                host = project.hostname,
+                root = config_path(&root),
+                fcgi = fcgi,
+                files = SENSITIVE_WEB_FILES,
+                extensions = SENSITIVE_WEB_EXTENSIONS,
+            )
+            .map_err(|error| LeampError::Config(format!("cannot render Apache vhost: {error}")))?;
         }
         let mut listen_config = String::new();
         for port in listens {
             let _ = writeln!(listen_config, "Listen 127.0.0.1:{port}");
         }
         let config = format!(
-            "ServerRoot \"{server_root}\"\n{module_config}ServerName localhost\nServerTokens Prod\nTraceEnable off\n{listen_config}DefaultRuntimeDir \"{run}\"\nPidFile \"{pid}\"\nErrorLog \"{error}\"\nLogFormat \"%h %l %u %t '%r' %>s %b\" leamp\nCustomLog \"{access}\" leamp\nTypesConfig \"{mime}\"\n{vhosts}",
+            "ServerRoot \"{server_root}\"\n{module_config}ServerName localhost\nServerTokens Prod\nServerSignature Off\nTraceEnable off\n{listen_config}DefaultRuntimeDir \"{run}\"\nPidFile \"{pid}\"\nErrorLog \"{error}\"\nLogFormat \"%h %l %u %t '%r' %>s %b\" leamp\nCustomLog \"{access}\" leamp\nTypesConfig \"{mime}\"\n{vhosts}",
             server_root = config_path(&server_root),
             run = config_path(&run_dir),
             pid = config_path(&self.paths.runtime.join("services/apache.pid")),
@@ -2684,12 +2759,29 @@ mod tests {
             .unwrap();
         let text = fs::read_to_string(nginx.path).unwrap();
         assert!(text.contains("server_name demo.test www.demo.test 127.0.0.1 localhost;"));
+        assert!(text.contains("server_tokens off;"));
+        assert!(text.contains("location ~* ^/config(?:/|$) { deny all; }"));
+        assert!(text.contains(&format!(
+            "location ~* (?:^|/)(?:{SENSITIVE_WEB_FILES})$ {{ deny all; }}"
+        )));
+        assert!(text.contains(&format!(
+            "location ~* \\.(?:{SENSITIVE_WEB_EXTENSIONS})$ {{ deny all; }}"
+        )));
+        assert!(text.contains("location ~* ^/(?:site|sites|vendor)/.*\\.php$ { deny all; }"));
         project.web_server = WebServer::Apache;
         let apache = services
             .render_apache(std::slice::from_ref(&project))
             .unwrap();
         let text = fs::read_to_string(apache.path).unwrap();
         assert!(text.contains("ServerAlias demo.test www.demo.test 127.0.0.1 localhost"));
+        assert!(text.contains("AllowOverride All"));
+        assert!(text.contains("Options +FollowSymLinks -Indexes -MultiViews"));
+        assert!(text.contains(&format!("<FilesMatch \"(?i)(?:{SENSITIVE_WEB_FILES})$\">")));
+        assert!(text.contains(&format!(
+            "<FilesMatch \"(?i)\\.(?:{SENSITIVE_WEB_EXTENSIONS})$|~$\">"
+        )));
+        assert!(text.contains("Require all denied"));
+        assert!(text.contains("ServerSignature Off"));
 
         project.xdebug.enabled = true;
         project

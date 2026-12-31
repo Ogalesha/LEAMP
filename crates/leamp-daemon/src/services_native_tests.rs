@@ -54,6 +54,10 @@ fn get_with_host(port: u16, path: &str, host: &str) -> String {
     response
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the native fixture sets up every sensitive path and both web servers"
+)]
 fn check_routing(with_spaces: bool) {
     let base = std::env::temp_dir().join(format!(
         "lw-native-{}",
@@ -86,9 +90,55 @@ fn check_routing(with_spaces: bool) {
     }
     fs::create_dir_all(source.join(".git")).unwrap();
     fs::create_dir_all(source.join(".well-known")).unwrap();
+    fs::create_dir_all(source.join("config/users")).unwrap();
+    fs::create_dir_all(source.join("site/templates")).unwrap();
+    fs::create_dir_all(source.join("vendor/composer")).unwrap();
+    fs::create_dir_all(source.join("wp-content/uploads")).unwrap();
     fs::write(source.join(".env"), "private-token").unwrap();
     fs::write(source.join(".git/config"), "private-token").unwrap();
     fs::write(source.join(".well-known/check"), "public-check").unwrap();
+    fs::write(
+        source.join("composer.json"),
+        r#"{"secret":"private-token"}"#,
+    )
+    .unwrap();
+    fs::write(source.join("composer.lock"), "private-token").unwrap();
+    fs::write(source.join("config/config.ini"), "password=private-token").unwrap();
+    fs::write(source.join("config/users/user.ini"), "hash=private-token").unwrap();
+    fs::write(source.join("config.php"), "<?php echo 'config-leak';").unwrap();
+    fs::write(
+        source.join("site/config.php"),
+        "<?php echo 'site-config-leak';",
+    )
+    .unwrap();
+    fs::write(
+        source.join("site/templates/template.php"),
+        "<?php echo 'template-leak';",
+    )
+    .unwrap();
+    fs::write(
+        source.join("vendor/autoload.php"),
+        "<?php echo 'vendor-leak';",
+    )
+    .unwrap();
+    fs::write(
+        source.join("vendor/composer/installed.json"),
+        "private-token",
+    )
+    .unwrap();
+    fs::write(source.join("wp-config.php"), "<?php echo 'wp-config-leak';").unwrap();
+    fs::write(
+        source.join("wp-content/uploads/shell.php"),
+        "<?php echo 'upload-leak';",
+    )
+    .unwrap();
+    fs::write(source.join("backup.sql"), "private-token").unwrap();
+    fs::write(source.join("secret.txt"), "private-token").unwrap();
+    fs::write(
+        source.join(".htaccess"),
+        "<FilesMatch \"secret\\.txt\">\n Require all denied\n</FilesMatch>\nHeader set X-Htaccess-Test \"applied\"\n",
+    )
+    .unwrap();
     fs::write(
         source.join("server.php"),
         "<?php echo json_encode(array_intersect_key($_SERVER, array_flip(['REMOTE_ADDR', 'REMOTE_PORT', 'SERVER_ADDR', 'SERVER_PORT', 'GATEWAY_INTERFACE'])));",
@@ -165,6 +215,10 @@ fn check_redis(services: &Services<'_>, project: &Project) {
     assert_eq!(&response, b"+PONG\r\n");
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one response matrix checks host routing, secrets, .htaccess and public paths"
+)]
 fn check_responses(web: WebServer, port: u16) {
     for host in [
         "attacker.invalid",
@@ -211,15 +265,62 @@ fn check_responses(web: WebServer, port: u16) {
         );
         assert!(response.ends_with(script), "{web:?} {path}: {response}");
     }
-    for path in ["/.env", "/.git/config", "/missing.php"] {
+    for path in [
+        "/.env",
+        "/.git/config",
+        "/missing.php",
+        "/composer.json",
+        "/composer.lock",
+        "/config/config.ini",
+        "/config/users/user.ini",
+        "/config.php",
+        "/site/config.php",
+        "/site/templates/template.php",
+        "/vendor/autoload.php",
+        "/vendor/composer/installed.json",
+        "/wp-config.php",
+        "/wp-content/uploads/shell.php",
+        "/backup.sql",
+    ] {
         let response = get(port, path);
         assert!(
             response.starts_with("HTTP/1.1 40") || response.starts_with("HTTP/1.0 40"),
             "{web:?} {path}: {response}"
         );
+        for marker in [
+            "private-token",
+            "config-leak",
+            "site-config-leak",
+            "template-leak",
+            "vendor-leak",
+            "wp-config-leak",
+            "upload-leak",
+        ] {
+            assert!(
+                !response.contains(marker),
+                "{web:?} exposed {path} ({marker})"
+            );
+        }
+    }
+    let index = get(port, "/index.php");
+    assert!(index.ends_with("index.php"), "{web:?}: {index}");
+    if web == WebServer::Apache {
         assert!(
-            !response.contains("private-token"),
-            "{web:?} exposed {path}"
+            index
+                .to_ascii_lowercase()
+                .contains("x-htaccess-test: applied"),
+            "Apache ignored the project .htaccess: {index}"
+        );
+        let response = get(port, "/secret.txt");
+        assert!(
+            response.starts_with("HTTP/1.1 403") || response.starts_with("HTTP/1.0 403"),
+            "Apache ignored the .htaccess deny for secret.txt: {response}"
+        );
+        assert!(!response.contains("private-token"));
+    } else {
+        assert!(
+            !index.to_ascii_lowercase().contains("x-htaccess-test:"),
+            "nginx unexpectedly applied .htaccess: {index}"
         );
     }
     assert!(get(port, "/.well-known/check").ends_with("public-check"));

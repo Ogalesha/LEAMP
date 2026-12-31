@@ -97,6 +97,21 @@ pub fn load(paths: &Paths) -> Result<Vec<Project>> {
     Ok(scan(paths)?.projects)
 }
 
+/// Returns every usable project, treating an uninitialized project directory
+/// as an empty registry.
+///
+/// # Errors
+///
+/// Returns an error when the project directory exists but cannot be read.
+pub fn load_or_empty(paths: &Paths) -> Result<Vec<Project>> {
+    match load(paths) {
+        Err(LeampError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(Vec::new())
+        }
+        result => result,
+    }
+}
+
 /// Persists one project definition with private permissions.
 ///
 /// # Errors

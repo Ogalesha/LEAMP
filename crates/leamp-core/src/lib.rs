@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use database::{CompressionFormat, DatabaseOperationResult, DatabaseSnapshot, SnapshotSelector};
+pub use project_folders::{ProjectFolder, ProjectFolderSummary, ProjectFolders};
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -13,7 +14,7 @@ use std::{
 };
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use uuid::Uuid;
+pub use uuid::Uuid;
 
 pub mod certificate;
 pub mod cms;
@@ -24,6 +25,7 @@ pub mod logs;
 pub mod platform;
 pub mod privilege;
 pub mod process;
+pub mod project_folders;
 pub mod projects;
 pub mod runtime;
 pub mod service;
