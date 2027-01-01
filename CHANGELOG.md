@@ -6,6 +6,14 @@ All notable changes to LEAMP are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.26] - 2027-01-01
+
+### Security
+
+- Updated `zbus` and `zbus_macros` from 5.19.2 to 5.19.3 to address
+  RUSTSEC-2026-0752, a deadlock that could stop a D-Bus service from answering
+  calls. This restores the RustSec dependency audit gate.
+
 ## [0.4.25] - 2027-01-01
 
 ### Fixed
