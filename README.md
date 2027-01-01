@@ -592,7 +592,8 @@ leamp project folder unassign other-project
 leamp project folder delete Projects
 ```
 
-All folder commands accept `--json` and select folders by name or id.
+All folder commands accept `--json`. Folder selectors accept a folder name or
+id; project selectors use the project name.
 `leamp_project_folders_list`, `leamp_project_folder_create`,
 `leamp_project_folder_update`, `leamp_project_folder_delete`,
 `leamp_project_folder_assign` and `leamp_project_folder_unassign` provide the
@@ -608,6 +609,13 @@ same operations to MCP clients; deletion requires `"confirm": true`.
 | **MariaDB** | Shared local server with a database and credentials for each project; the reference payload uses MariaDB 11.8 LTS. |
 | **MySQL** | Shared local server with a database and credentials for each project; the reference payload uses MySQL 8.4 LTS. |
 | **PostgreSQL** | Private local cluster with a database and login for each project. |
+| **SQLite** | A LEAMP-owned database file for each project, accessed through PHP. |
+| **Redis** | A separate local cache process for each project. |
+| **Composer 2** | Runs with the project's selected PHP. |
+| **Node.js 24, npm and npx** | Bundled LTS build tools. Node.js 22 and 20 can also be selected when matching system installations are available; Node.js 20 is EOL. |
+| **Mailpit** | Per-project SMTP server and browser inbox for development email. |
+| **Background workers** | Supervisor-style process management using the native service manager; Laravel queue and Symfony Messenger presets, or a custom executable and arguments. |
+| **Scheduled tasks** | Five-field cron schedules, framework presets, logs and overlap protection while the project is active. |
 
 Apache virtual hosts honor project `.htaccess` files (`AllowOverride All`) and
 load the bundled modules commonly used by them. Nginx does not read
@@ -618,13 +626,6 @@ sensitive configuration, log, backup, SQL and database extensions,
 under `site/`, `sites/`, `vendor/` and uploads. Project-specific `.htaccess`
 rules apply only to Apache projects; on Nginx, equivalent restrictions must
 use the baseline rules or a server-level configuration.
-| **SQLite** | A LEAMP-owned database file for each project, accessed through PHP. |
-| **Redis** | A separate local cache process for each project. |
-| **Composer 2** | Runs with the project's selected PHP. |
-| **Node.js 24, npm and npx** | Bundled LTS build tools. Node.js 22 and 20 can also be selected when matching system installations are available; Node.js 20 is EOL. |
-| **Mailpit** | Per-project SMTP server and browser inbox for development email. |
-| **Background workers** | Supervisor-style process management using the native service manager; Laravel queue and Symfony Messenger presets, or a custom executable and arguments. |
-| **Scheduled tasks** | Five-field cron schedules, framework presets, logs and overlap protection while the project is active. |
 
 Every project gets a fixed loopback HTTP port (18000–18999) and, for network
 databases, a fixed loopback database port (19000–19999) forwarded to the

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs::{self, File, OpenOptions},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 use uuid::Uuid;
 
@@ -129,10 +129,8 @@ impl ProjectFolders {
     }
 
     fn lock(paths: &Paths) -> Result<File> {
+        ensure_private_directory(&paths.config)?;
         let path = paths.config.join("project-folders.lock");
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let mut options = OpenOptions::new();
         options.write(true).create(true).truncate(false);
         #[cfg(unix)]
@@ -156,10 +154,8 @@ impl ProjectFolders {
         stored.sort();
         let text = toml::to_string_pretty(&stored)
             .map_err(|error| LeampError::Config(format!("project folders: {error}")))?;
+        ensure_private_directory(&paths.config)?;
         let path = Self::path(paths);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         atomic_write(&path, text.as_bytes(), 0o600)
     }
 
@@ -456,6 +452,21 @@ impl ProjectFolders {
     }
 }
 
+#[cfg(unix)]
+fn ensure_private_directory(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fs::create_dir_all(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn ensure_private_directory(path: &Path) -> Result<()> {
+    fs::create_dir_all(path)?;
+    Ok(())
+}
+
 /// Validates and returns one folder display name.
 ///
 /// # Errors
@@ -643,6 +654,38 @@ mod tests {
             Ok(((), true))
         })
         .unwrap();
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_storage_creates_a_private_config_directory() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let base = std::env::temp_dir().join(format!("leamp-folders-private-{}", Uuid::new_v4()));
+        let paths = Paths {
+            config: base.join("config"),
+            data: base.join("data"),
+            state: base.join("state"),
+            runtime: base.join("runtime"),
+        };
+        ProjectFolders::mutate(&paths, |folders| {
+            folders.create("Work", &[Uuid::new_v4()])?;
+            Ok(((), true))
+        })
+        .unwrap();
+        assert_eq!(
+            fs::metadata(&paths.config).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(ProjectFolders::path(&paths))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         fs::remove_dir_all(base).unwrap();
     }
 

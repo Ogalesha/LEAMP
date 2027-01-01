@@ -699,15 +699,17 @@ impl Services<'_> {
         for project in projects.iter().filter(|p| p.web_server == WebServer::Nginx) {
             let root = project.absolute_document_root()?;
             safe_config_path(&root)?;
+            project.php_settings.validate()?;
             let upstream = self.php_upstream(project);
             let port = project.web_port.ok_or_else(|| {
                 LeampError::Config(format!("{} has no direct web port", project.name))
             })?;
             let host = project.domains().collect::<Vec<_>>().join(" ");
             write!(servers,
-                "server {{\n listen 127.0.0.1:{port} default_server;\n server_name _;\n return 421;\n}}\nserver {{\n listen 127.0.0.1:{port};\n server_name {host} 127.0.0.1 localhost;\n root \"{root}\";\n index index.php index.html;\n location / {{ try_files $uri $uri/ /index.php?$query_string; }}\n location ~ /\\.(?!well-known(?:/|$)) {{ deny all; }}\n location ~* ^/config(?:/|$) {{ deny all; }}\n location ~* (?:^|/)(?:{files})$ {{ deny all; }}\n location ~* \\.(?:{extensions})$ {{ deny all; }}\n location ~* ~$ {{ deny all; }}\n location ~* ^/(?:site|sites|vendor)/.*\\.php$ {{ deny all; }}\n location ~* ^/wp-content/uploads/.*\\.php$ {{ deny all; }}\n location ~* (?:^|/)(?:wp-config(?:-sample)?|configuration|config)\\.php$ {{ deny all; }}\n location ~ \\.php$ {{\n  try_files $uri =404;\n  fastcgi_pass \"{upstream}\";\n  fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n  fastcgi_param SCRIPT_NAME $fastcgi_script_name;\n  fastcgi_param QUERY_STRING $query_string;\n  fastcgi_param REQUEST_METHOD $request_method;\n  fastcgi_param CONTENT_TYPE $content_type;\n  fastcgi_param CONTENT_LENGTH $content_length;\n  fastcgi_param REQUEST_URI $request_uri;\n  fastcgi_param DOCUMENT_URI $document_uri;\n  fastcgi_param DOCUMENT_ROOT $document_root;\n  fastcgi_param SERVER_PROTOCOL $server_protocol;\n  fastcgi_param GATEWAY_INTERFACE CGI/1.1;\n  fastcgi_param SERVER_SOFTWARE nginx/$nginx_version;\n  fastcgi_param SERVER_ADDR $server_addr;\n  fastcgi_param SERVER_PORT $server_port;\n  fastcgi_param REMOTE_ADDR $remote_addr;\n  fastcgi_param REMOTE_PORT $remote_port;\n  fastcgi_param SERVER_NAME $server_name;\n  fastcgi_param HTTP_HOST $http_host;\n  fastcgi_param HTTPS $fastcgi_https;\n }}\n}}\n",
+                "server {{\n listen 127.0.0.1:{port} default_server;\n server_name _;\n return 421;\n}}\nserver {{\n listen 127.0.0.1:{port};\n server_name {host} 127.0.0.1 localhost;\n root \"{root}\";\n index index.php index.html;\n client_max_body_size {post_max};\n location / {{ try_files $uri $uri/ /index.php?$query_string; }}\n location ~ /\\.(?!well-known(?:/|$)) {{ deny all; }}\n location ~* ^/config(?:/|$) {{ deny all; }}\n location ~* (?:^|/)(?:{files})$ {{ deny all; }}\n location ~* \\.(?:{extensions})$ {{ deny all; }}\n location ~* ~$ {{ deny all; }}\n location ~* ^/(?:site|sites|vendor)/.*\\.php$ {{ deny all; }}\n location ~* ^/wp-content/uploads/.*\\.php$ {{ deny all; }}\n location ~* (?:^|/)(?:wp-config(?:-sample)?|configuration|config)\\.php$ {{ deny all; }}\n location ~* \\.php$ {{\n  try_files $uri =404;\n  fastcgi_pass \"{upstream}\";\n  fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n  fastcgi_param SCRIPT_NAME $fastcgi_script_name;\n  fastcgi_param QUERY_STRING $query_string;\n  fastcgi_param REQUEST_METHOD $request_method;\n  fastcgi_param CONTENT_TYPE $content_type;\n  fastcgi_param CONTENT_LENGTH $content_length;\n  fastcgi_param REQUEST_URI $request_uri;\n  fastcgi_param DOCUMENT_URI $document_uri;\n  fastcgi_param DOCUMENT_ROOT $document_root;\n  fastcgi_param SERVER_PROTOCOL $server_protocol;\n  fastcgi_param GATEWAY_INTERFACE CGI/1.1;\n  fastcgi_param SERVER_SOFTWARE nginx/$nginx_version;\n  fastcgi_param SERVER_ADDR $server_addr;\n  fastcgi_param SERVER_PORT $server_port;\n  fastcgi_param REMOTE_ADDR $remote_addr;\n  fastcgi_param REMOTE_PORT $remote_port;\n  fastcgi_param SERVER_NAME $server_name;\n  fastcgi_param HTTP_HOST $http_host;\n  fastcgi_param HTTPS $fastcgi_https;\n }}\n}}\n",
                 root = config_path(&root), upstream = upstream, files = SENSITIVE_WEB_FILES,
                 extensions = SENSITIVE_WEB_EXTENSIONS,
+                post_max = project.php_settings.post_max_size,
             ).map_err(|error| LeampError::Config(format!("cannot render nginx server: {error}")))?;
         }
         let tmp = self.paths.runtime.join("services/nginx-tmp");
@@ -845,7 +847,7 @@ impl Services<'_> {
  <FilesMatch "(?i)^(?:wp-config(?:-sample)?|configuration|config)\.php$">
   Require all denied
  </FilesMatch>
- <FilesMatch "\.php$">
+ <FilesMatch "(?i)\.php$">
   SetHandler "proxy:{fcgi}"
  </FilesMatch>
 </VirtualHost>
@@ -2760,6 +2762,8 @@ mod tests {
         let text = fs::read_to_string(nginx.path).unwrap();
         assert!(text.contains("server_name demo.test www.demo.test 127.0.0.1 localhost;"));
         assert!(text.contains("server_tokens off;"));
+        assert!(text.contains("client_max_body_size 64M;"));
+        assert!(text.contains("location ~* \\.php$ {"));
         assert!(text.contains("location ~* ^/config(?:/|$) { deny all; }"));
         assert!(text.contains(&format!(
             "location ~* (?:^|/)(?:{SENSITIVE_WEB_FILES})$ {{ deny all; }}"
@@ -2780,6 +2784,7 @@ mod tests {
         assert!(text.contains(&format!(
             "<FilesMatch \"(?i)\\.(?:{SENSITIVE_WEB_EXTENSIONS})$|~$\">"
         )));
+        assert!(text.contains("<FilesMatch \"(?i)\\.php$\">"));
         assert!(text.contains("Require all denied"));
         assert!(text.contains("ServerSignature Off"));
 
@@ -2793,6 +2798,21 @@ mod tests {
         let text = fs::read_to_string(&pools).unwrap();
         assert!(text.contains("env[XDEBUG_MODE] = profile"));
         assert!(text.contains("php_admin_value[xdebug.mode] = profile"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn nginx_upload_limit_follows_project_post_max_size() {
+        let (base, paths, mut project) = fixture();
+        project.web_port = Some(40_100);
+        project.php_settings.post_max_size = "96M".into();
+        project.php_settings.upload_max_filesize = "32M".into();
+        let services = Services { paths: &paths };
+        let nginx = services
+            .render_nginx(std::slice::from_ref(&project))
+            .unwrap();
+        let text = fs::read_to_string(nginx.path).unwrap();
+        assert!(text.contains("client_max_body_size 96M;"));
         fs::remove_dir_all(base).unwrap();
     }
 

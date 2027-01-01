@@ -6,6 +6,25 @@ All notable changes to LEAMP are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.25] - 2027-01-01
+
+### Fixed
+
+- Nginx generated configs now set `client_max_body_size` from each project's
+  `post_max_size`, so uploads above Nginx's default 1 MB limit reach PHP.
+- PHP handlers in Apache and Nginx are case-insensitive, preventing files with
+  uppercase `.PHP` extensions from being served as static source code.
+- Publication cleanup retries on later runs: a no-op republication removes
+  stale candidate/obsolete assets while retaining the newest previous bundle,
+  and delete failures after a verified publication (such as transient GitHub
+  HTTP 500 responses) are reported as warnings instead of failing the workflow.
+- Saving a project-folder dialog merges explicit membership additions and
+  removals with the latest stored folder state, preserving concurrent CLI/MCP
+  assignments instead of overwriting them. Folder storage also enforces
+  private `0700` permissions on the configuration directory it creates.
+- Clarified the project-folder README wording for folder and project selectors
+  and moved the web-server security notes out of the runtime table.
+
 ## [0.4.24] - 2026-12-31
 
 ### Fixed

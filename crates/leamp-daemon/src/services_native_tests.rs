@@ -54,6 +54,22 @@ fn get_with_host(port: u16, path: &str, host: &str) -> String {
     response
 }
 
+fn post_body(port: u16, path: &str, host: &str, body_length: usize) -> String {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "POST {path} HTTP/1.0\r\nHost: {host}\r\nContent-Type: application/octet-stream\r\nContent-Length: {body_length}\r\n\r\n"
+    )
+    .unwrap();
+    stream.write_all(&vec![b'x'; body_length]).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the native fixture sets up every sensitive path and both web servers"
@@ -142,6 +158,12 @@ fn check_routing(with_spaces: bool) {
     fs::write(
         source.join("server.php"),
         "<?php echo json_encode(array_intersect_key($_SERVER, array_flip(['REMOTE_ADDR', 'REMOTE_PORT', 'SERVER_ADDR', 'SERVER_PORT', 'GATEWAY_INTERFACE'])));",
+    )
+    .unwrap();
+    fs::write(source.join("upper.PHP"), "<?php echo 'uppercase-php-ok';").unwrap();
+    fs::write(
+        source.join("upload.php"),
+        "<?php echo strlen(file_get_contents('php://input'));",
     )
     .unwrap();
     let input = serde_json::from_value(serde_json::json!({
@@ -304,6 +326,31 @@ fn check_responses(web: WebServer, port: u16) {
     }
     let index = get(port, "/index.php");
     assert!(index.ends_with("index.php"), "{web:?}: {index}");
+    let upper = get(port, "/upper.PHP");
+    assert!(
+        !upper.contains("<?php"),
+        "{web:?} served uppercase PHP source: {upper}"
+    );
+    let executed = (upper.starts_with("HTTP/1.1 200") || upper.starts_with("HTTP/1.0 200"))
+        && upper.ends_with("uppercase-php-ok");
+    let denied = upper.starts_with("HTTP/1.1 403")
+        || upper.starts_with("HTTP/1.0 403")
+        || upper.starts_with("HTTP/1.1 404")
+        || upper.starts_with("HTTP/1.0 404");
+    assert!(
+        executed || denied,
+        "{web:?} returned an unexpected response for uppercase PHP: {upper}"
+    );
+    let upload_length = 1_200_000;
+    let upload = post_body(port, "/upload.php", "demo.test", upload_length);
+    assert!(
+        upload.starts_with("HTTP/1.1 200") || upload.starts_with("HTTP/1.0 200"),
+        "{web:?} rejected a {upload_length}-byte upload: {upload}"
+    );
+    assert!(
+        upload.ends_with(&upload_length.to_string()),
+        "{web:?} truncated the upload: {upload}"
+    );
     if web == WebServer::Apache {
         assert!(
             index

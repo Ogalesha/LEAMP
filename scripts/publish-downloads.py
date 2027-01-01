@@ -313,26 +313,32 @@ def verify_asset(repository, asset, expected, directory):
 
 
 def clear_journal(repository, journal=JOURNAL):
-    """Delete the durable journal, or move it aside when GitHub refuses.
+    """Delete the durable journal, or move it aside when deletion fails.
 
     A retained journal blocks every later publication, because the next run
     uploads the same name. Some workflow tokens are refused asset deletion
-    with HTTP 403 while they can still rename assets; renaming the journal out
-    of the reserved namespace keeps the publisher live, and the cleanup after
-    a successful publication removes the stale copy.
+    with HTTP 403 while they can still rename assets; transient 5xx failures
+    can also happen after a publication committed. Renaming the journal out of
+    the reserved namespace keeps the publisher live, and cleanup after a
+    successful publication removes the stale copy. Failure to remove or move
+    it is reported as a warning because the release itself is already verified.
     """
     try:
         gh("release", "delete-asset", "rolling", journal, "--repo", repository, "--yes")
-    except RuntimeError as error:
-        if "403" not in str(error):
-            raise
-        release = release_state(repository)
-        pending = next((asset for asset in release["assets"] if asset["name"] == journal), None)
-        if pending is None:
+        return
+    except (RuntimeError, OSError) as error:
+        try:
+            release = release_state(repository)
+            pending = next((asset for asset in release["assets"] if asset["name"] == journal), None)
+            if pending is None:
+                return
+            stale = f"previous-{uuid.uuid4().hex[:12]}-{pending['id']}-{journal}"
+            rename_asset(repository, pending["id"], stale)
+        except (RuntimeError, OSError, ValueError) as cleanup_error:
+            print(f"::warning title=Publication journal retained::Could not move {journal}. "
+                  f"{str(error).strip()} {str(cleanup_error).strip()}", flush=True)
             return
-        stale = f"previous-{uuid.uuid4().hex[:12]}-{pending['id']}-{journal}"
-        rename_asset(repository, pending["id"], stale)
-        print(f"::warning title=Publication journal moved::GitHub refused to delete the journal; "
+        print(f"::warning title=Publication journal moved::Could not delete the journal; "
               f"renamed it to {stale}. {str(error).strip()}", flush=True)
 
 
@@ -340,10 +346,40 @@ def remove_asset(repository, name):
     """Delete a publication leftover without failing a verified publication."""
     try:
         gh("release", "delete-asset", "rolling", name, "--repo", repository, "--yes")
-    except RuntimeError as error:
-        if "403" not in str(error):
-            raise
+    except (RuntimeError, OSError) as error:
         print(f"::warning title=Asset retained::Could not remove {name}. {str(error).strip()}", flush=True)
+
+
+def retained_previous_bundle(assets):
+    """Return the newest complete previous bundle by original asset ids."""
+    groups = {}
+    for asset in assets:
+        match = re.fullmatch(r"previous-([0-9a-f]{12})-(\d+)-(.+)", asset["name"])
+        if match is None or match.group(3) not in CURRENT_ASSETS:
+            continue
+        groups.setdefault(match.group(1), []).append((int(match.group(2)), asset["name"]))
+    if not groups:
+        return set()
+    newest = max(groups.values(), key=lambda entries: max(entry[0] for entry in entries))
+    return {name for _, name in newest}
+
+
+def cleanup_assets(repository, retained):
+    """Remove obsolete and temporary assets without failing a verified release."""
+    try:
+        assets = release_state(repository)["assets"]
+    except (RuntimeError, OSError, ValueError) as error:
+        print(f"::warning title=Cleanup deferred::Could not read release assets. "
+              f"{str(error).strip()}", flush=True)
+        return
+    for asset in assets:
+        name = asset["name"]
+        temporary = re.fullmatch(r"(?:candidate-[0-9a-f]{32}|previous-[0-9a-f]{12}-\d+)-(.+)", name)
+        if obsolete_asset(name) or (temporary and (temporary[1] in CURRENT_ASSETS
+                                                   or temporary[1] in JOURNALS
+                                                   or obsolete_asset(temporary[1]))
+                                    and name not in retained):
+            remove_asset(repository, name)
 
 
 def recover_publication(repository, release):
@@ -401,6 +437,7 @@ def publish(destination, notes_path, repository, sha):
     ref = json.loads(gh("api", f"repos/{repository}/git/ref/tags/rolling"))
     old_sha = ref["object"]["sha"]
     if (release.get("body") or "").strip() == notes.strip():
+        cleanup_assets(repository, retained_previous_bundle(release["assets"]))
         print(f"::notice title=Downloads unchanged::Build {next_run[1] if next_run else '?'} is already published.",
               flush=True)
         return
@@ -461,14 +498,7 @@ def publish(destination, notes_path, repository, sha):
     # Retain the immediately previous bundle. Remove only older transaction
     # leftovers and legacy installers after the new bundle is fully committed.
     retained = {f"previous-{old_sha[:12]}-{a['id']}-{a['name']}" for a in transaction["old_assets"]}
-    for asset in release_state(repository)["assets"]:
-        name = asset["name"]
-        temporary = re.fullmatch(r"(?:candidate-[0-9a-f]{32}|previous-[0-9a-f]{12}-\d+)-(.+)", name)
-        if obsolete_asset(name) or (temporary and (temporary[1] in CURRENT_ASSETS
-                                                   or temporary[1] in JOURNALS
-                                                   or obsolete_asset(temporary[1]))
-                                    and name not in retained):
-            remove_asset(repository, name)
+    cleanup_assets(repository, retained)
 
 
 def main():

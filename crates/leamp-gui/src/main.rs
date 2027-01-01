@@ -456,6 +456,8 @@ enum DatabaseDialog {
 #[derive(Clone)]
 struct FolderDialog {
     folder_id: Option<Uuid>,
+    original_name: Option<String>,
+    original_projects: BTreeSet<Uuid>,
     name: String,
     projects: BTreeSet<Uuid>,
     error: Option<String>,
@@ -1487,6 +1489,8 @@ impl LeampApp {
     fn open_folder_create(&mut self) {
         self.folder_dialog = Some(FolderDialog {
             folder_id: None,
+            original_name: None,
+            original_projects: BTreeSet::new(),
             name: String::new(),
             projects: BTreeSet::new(),
             error: None,
@@ -1497,10 +1501,13 @@ impl LeampApp {
         let Some(folder) = self.folders.folder(id).cloned() else {
             return;
         };
+        let projects = folder.projects.into_iter().collect::<BTreeSet<_>>();
         self.folder_dialog = Some(FolderDialog {
             folder_id: Some(id),
+            original_name: Some(folder.name.clone()),
+            original_projects: projects.clone(),
             name: folder.name,
-            projects: folder.projects.into_iter().collect(),
+            projects,
             error: None,
         });
     }
@@ -1514,11 +1521,15 @@ impl LeampApp {
         if validate_folder_name(name).is_err() {
             return Err(lang.folder_name_invalid().to_owned());
         }
-        let duplicate = self.folders.folders.iter().any(|folder| {
-            Some(folder.id) != dialog.folder_id && folder.name.to_lowercase() == name.to_lowercase()
-        });
-        if duplicate {
-            return Err(lang.folder_name_exists().to_owned());
+        let name_changed = dialog.original_name.as_deref() != Some(name);
+        if name_changed {
+            let duplicate = self.folders.folders.iter().any(|folder| {
+                Some(folder.id) != dialog.folder_id
+                    && folder.name.to_lowercase() == name.to_lowercase()
+            });
+            if duplicate {
+                return Err(lang.folder_name_exists().to_owned());
+            }
         }
         let paths = self
             .paths
@@ -1534,15 +1545,41 @@ impl LeampApp {
             .iter()
             .copied()
             .filter(|id| existing.contains(id))
-            .collect::<Vec<_>>();
+            .collect::<BTreeSet<_>>();
+        let original = dialog
+            .original_projects
+            .iter()
+            .copied()
+            .filter(|id| existing.contains(id))
+            .collect::<BTreeSet<_>>();
+        let additions = selected.difference(&original).copied().collect::<Vec<_>>();
+        let removals = original.difference(&selected).copied().collect::<Vec<_>>();
         let folder_id = dialog.folder_id;
         let (id, created) = ProjectFolders::mutate(&paths, |folders| {
             if let Some(id) = folder_id {
-                folders.rename_folder(id, name)?;
-                folders.set_projects(id, &selected)?;
-                Ok(((id, false), true))
+                let mut changed = false;
+                let current = folders
+                    .folder(id)
+                    .cloned()
+                    .ok_or_else(|| LeampError::Config(format!("folder not found: {id}")))?;
+                if name_changed {
+                    folders.rename_folder(id, name)?;
+                    changed = true;
+                }
+                if !additions.is_empty() || !removals.is_empty() {
+                    let mut desired = current.projects.iter().copied().collect::<BTreeSet<_>>();
+                    for project in &removals {
+                        desired.remove(project);
+                    }
+                    for project in &additions {
+                        desired.insert(*project);
+                    }
+                    folders.set_projects(id, &desired.into_iter().collect::<Vec<_>>())?;
+                    changed = true;
+                }
+                Ok(((id, false), changed))
             } else {
-                let folder = folders.create(name, &selected)?;
+                let folder = folders.create(name, &additions)?;
                 Ok(((folder.id, true), true))
             }
         })
@@ -8953,6 +8990,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one test covers validation, edits and concurrent assignment merges"
+    )]
     fn folder_dialog_validates_names_and_updates_assignments() {
         let base = test_source("folders-dialog");
         let paths = Paths {
@@ -9028,6 +9069,35 @@ mod tests {
         app.open_folder_edit(folder.id);
         let mut dialog = app.folder_dialog.take().unwrap();
         dialog.projects.remove(&alpha.id);
+        app.persist_folder_dialog(&dialog).unwrap();
+        assert_eq!(
+            app.folders.folder(folder.id).unwrap().projects,
+            vec![beta.id]
+        );
+
+        app.open_folder_edit(folder.id);
+        let dialog = app.folder_dialog.clone().unwrap();
+        ProjectFolders::mutate(&paths, |folders| {
+            let mut projects = folders.folder(folder.id).unwrap().projects.clone();
+            projects.push(alpha.id);
+            folders.set_projects(folder.id, &projects)?;
+            Ok(((), true))
+        })
+        .unwrap();
+        app.reload_folders();
+        app.persist_folder_dialog(&dialog).unwrap();
+        let mut expected = vec![alpha.id, beta.id];
+        expected.sort();
+        assert_eq!(app.folders.folder(folder.id).unwrap().projects, expected);
+
+        app.open_folder_edit(folder.id);
+        let dialog = app.folder_dialog.clone().unwrap();
+        ProjectFolders::mutate(&paths, |folders| {
+            folders.assign(alpha.id, None)?;
+            Ok(((), true))
+        })
+        .unwrap();
+        app.reload_folders();
         app.persist_folder_dialog(&dialog).unwrap();
         assert_eq!(
             app.folders.folder(folder.id).unwrap().projects,

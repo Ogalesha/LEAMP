@@ -458,6 +458,56 @@ class DownloadsTest(unittest.TestCase):
             self.assertEqual(before, after)
             remote.assert_bundle(self, output, SHA, notes.read_text())
 
+    def test_noop_republish_cleans_stale_leftovers_and_keeps_previous_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp))
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh):
+                publisher.publish(output, notes, REPOSITORY, SHA)
+                remote.add("candidate-" + "a" * 32 + "-SHA256SUMS", b"stale")
+                remote.add("leamp_0.1.0_amd64.deb", b"old")
+                previous = sorted(name for name in remote.by_name() if name.startswith("previous-"))
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            names = remote.by_name()
+            self.assertEqual(sorted(name for name in names if name.startswith("previous-")), previous)
+            self.assertFalse(any(name.startswith("candidate-") or name == "leamp_0.1.0_amd64.deb" for name in names))
+            remote.assert_bundle(self, output, SHA, notes.read_text())
+
+    def test_retained_previous_bundle_keeps_only_the_newest_group(self):
+        assets = [
+            {"name": "previous-aaaaaaaaaaaa-10-leamp-ubuntu-amd64.deb"},
+            {"name": "previous-bbbbbbbbbbbb-99-leamp-ubuntu-amd64.deb"},
+            {"name": "previous-bbbbbbbbbbbb-98-SHA256SUMS"},
+            {"name": "previous-cccccccccccc-120-leamp-publication.json"},
+        ]
+        retained = publisher.retained_previous_bundle(assets)
+        self.assertEqual(retained, {
+            "previous-bbbbbbbbbbbb-99-leamp-ubuntu-amd64.deb",
+            "previous-bbbbbbbbbbbb-98-SHA256SUMS",
+        })
+
+    def test_post_publication_cleanup_errors_warn_after_success(self):
+        with tempfile.TemporaryDirectory() as temp:
+            remote, output, notes = self.publication_fixture(Path(temp))
+            remote.delete_error = "gh: HTTP 500"
+            with patch.object(publisher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), patch.object(publisher, "gh", side_effect=remote.gh), \
+                 patch("sys.stdout", new_callable=io.StringIO) as output_stream:
+                publisher.publish(output, notes, REPOSITORY, SHA)
+            remote.assert_bundle(self, output, SHA, notes.read_text())
+            output = output_stream.getvalue()
+            self.assertIn("Publication journal moved", output)
+            self.assertIn("Asset retained", output)
+            self.assertTrue(any(name.endswith("-" + publisher.JOURNAL) for name in remote.by_name()))
+
+    def test_cleanup_state_read_errors_are_warnings(self):
+        with patch.object(publisher, "release_state", side_effect=RuntimeError("gh: HTTP 500")), \
+             patch.object(publisher, "gh", side_effect=RuntimeError("gh: HTTP 500")), \
+             patch("sys.stdout", new_callable=io.StringIO) as output_stream:
+            publisher.clear_journal(REPOSITORY)
+            publisher.cleanup_assets(REPOSITORY, set())
+        output = output_stream.getvalue()
+        self.assertIn("Publication journal retained", output)
+        self.assertIn("Cleanup deferred", output)
+
     def test_failed_staging_never_changes_public_downloads(self):
         with tempfile.TemporaryDirectory() as temp:
             remote, output, notes = self.publication_fixture(Path(temp))
@@ -540,6 +590,7 @@ class FakeRelease:
         self.corrupt_digest = False
         self.tag_blocked = False
         self.block_delete = False
+        self.delete_error = None
         self.legacy_macos = legacy_macos
         for name in sorted(publisher.CURRENT_ASSETS | {"notes.txt"}):
             seeded = name
@@ -578,6 +629,8 @@ class FakeRelease:
             path = Path(args[3])
             self.event("upload", lambda: self.add(path.name, path.read_bytes()))
         elif args[:2] == ("release", "delete-asset"):
+            if self.delete_error:
+                raise RuntimeError(self.delete_error)
             if self.block_delete:
                 raise RuntimeError("gh: Resource not accessible by integration (HTTP 403)")
             asset = self.by_name()[args[3]]
